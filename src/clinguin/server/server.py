@@ -1,5 +1,6 @@
 """Server module for handling HTTP and WebSocket connections, and redirecting operations to the backend."""
 
+import atexit
 import logging
 import sys
 import time
@@ -50,6 +51,7 @@ class Server:
         self.backend_args = backend_args
 
         generate_tailwind_css(self.backend_args.ui_files)
+        atexit.register(remove_generated_css)
 
         self.port = port
         self.host = host
@@ -107,10 +109,7 @@ class Server:
     def run(self) -> None:
         """Run the FastAPI server."""
         log.info("🚀 Starting server on %s:%s", self.host, self.port)
-        try:
-            uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
-        finally:
-            remove_generated_css()
+        uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
 
     async def log_requests(
         self, request: Request, call_next: Callable[[Request], Coroutine[Any, Any, Response]]

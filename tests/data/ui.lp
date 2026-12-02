@@ -30,5 +30,3 @@ attr(dd_item_disabled, disabled, "true").
 when(dd_item_disabled, click, call, add_assumption(_dragged,true)).
 
 elem(b_on, button, w):-on.
-
-#external on.[false]

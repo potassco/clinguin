@@ -8,7 +8,12 @@ import pytest
 from clingo import parse_term
 
 from clinguin.server.backends import BackendArgs, ClingoBackend
-from clinguin.server.data import ClinguinFile, ClinguinMessage, OperationRequest
+from clinguin.server.data import (
+    ClinguinFile,
+    ClinguinMessage,
+    ExternalType,
+    OperationRequest,
+)
 
 
 def test_args_invalid_path():
@@ -129,7 +134,7 @@ def test_init():
     assert backend._ui_state is None
     assert backend._atoms == set()
     assert backend._assumptions == set()
-    assert backend._externals == {"true": set(), "false": set(), "released": set()}
+    assert backend._externals == {"on": ExternalType.Free}
     assert backend._handler is None
     assert backend._iterator is None
     assert backend._model is None
@@ -244,6 +249,52 @@ def test_interaction_atoms():
     assert symbol not in backend._atoms
 
 
+def test_basic_interaction_externals():
+    """Test interaction with external atoms."""
+    args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])
+    backend = ClingoBackend(args)
+
+    assert "on" in backend._externals.keys()
+    assert backend._externals["on"] == ExternalType.Free
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_external(on,free)" in ds["_ds_external"]
+    assert "_all(on)" not in ds["_ds_cautious"]
+    assert "_any(on)" not in ds["_ds_brave"]
+
+    backend._set_external(parse_term("on"), ExternalType.True_)
+    backend._outdate()
+    assert backend._externals["on"] == ExternalType.True_
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_external(on,true)" in ds["_ds_external"]
+    assert "_all(on)" in ds["_ds_cautious"]
+
+    backend.set_external("on", "false")
+    assert backend._externals["on"] == ExternalType.False_
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_external(on,false)" in ds["_ds_external"]
+    assert "_anyl(on)" not in ds["_ds_brave"]
+
+    backend.set_external("on", "free")
+    assert backend._externals["on"] == ExternalType.Free
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_external(on,free)" in ds["_ds_external"]
+    assert "_all(on)" not in ds["_ds_cautious"]
+    assert "_any(on)" in ds["_ds_brave"]
+
+    backend.set_external("on", "release")
+    assert backend._externals["on"] == ExternalType.Release
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_external(on,release)" in ds["_ds_external"]
+    assert "_all(on)" not in ds["_ds_cautious"]
+    assert "_any(on)" not in ds["_ds_brave"]
+
+    # backend.set_external("on", "release")
+    # assert backend._externals["on"] == ExternalType.False_
+    # ds = backend._ds_constructor.get_domain_state_dict()
+    # assert "_clinguin_external(on,false)" in ds["_ds_external"]
+    # assert "_all(on)" not in ds["_ds_brave"]
+
+
 def test_basic_interaction():
     """Test initialization of the logging module."""
     args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])
@@ -318,4 +369,4 @@ def test_ds():
     assert ds["_ds_opt"] == ["_clinguin_cost(())"]
     assert ds["_ds_unsat"] == []
     assert ds["_ds_assume"] == []
-    assert ds["_ds_external"] == []
+    assert ds["_ds_external"] == ["_clinguin_external(on,free)"]

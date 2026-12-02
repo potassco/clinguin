@@ -16,6 +16,7 @@ from clinguin.server.data import (
     BackendArgs,
     ClinguinFile,
     ClinguinMessage,
+    ExternalType,
     OperationRequest,
 )
 from clinguin.server.domain_state import DomainState
@@ -44,7 +45,7 @@ class ClingoBackend:
         _ui_state (Optional[UIState]): UIState object managing UI construction.
         _atoms (set[str]): Set of dynamically defined atoms.
         _assumptions (set[tuple[str, bool]]): Set of assumptions (atom, boolean).
-        _externals (dict[str, set[str]]): External atoms (true, false, released).
+        _externals (dict[str, ExternalType]): External atoms (true, false, released, free).
         _handler (Optional[clingo.SolveHandle]): Solve handle for browsing.
         _iterator (Optional[Iterator]): Iterator for browsing solutions.
         _model (Optional[list[clingo.Symbol]]): Stores the current model.
@@ -66,7 +67,7 @@ class ClingoBackend:
     _ui_state: Optional[Any]  # UIState class
     _atoms: Set[str]
     _assumptions: Set[Tuple[str, bool]]
-    _externals: Dict[str, Set[str]]
+    _externals: Dict[str, ExternalType]
     _constants: Dict[str, str]
     _files: Dict[str, ClinguinFile]
     _handler: Optional[Any]  # clingo.SolveHandle
@@ -202,7 +203,7 @@ class ClingoBackend:
             _ui_state (Optional[UIState]): A UIState object used to handle the UI construction,
             _atoms (set[str]): Stores dynamically set atoms.
             _assumptions (set[tuple[str, bool]]): Assumptions made during interaction.
-            _externals (dict[str, set[str]]): External atoms set interactively categorized as true, false, or released.
+            _externals (dict[str, ExternalType]): External atoms.
             _handler (Optional[clingo.SolveHandle]): Solve handle when browsing.
             _iterator (Optional[Iterator]): Iterator for browsing solutions.
             _model (Optional[list[clingo.Symbol]]): Stores the last found model.
@@ -224,7 +225,7 @@ class ClingoBackend:
         # Atoms and assumptions: Set dynamically in operations during the interaction
         self._atoms = set()
         self._assumptions = set()
-        self._externals = {"true": set(), "false": set(), "released": set()}
+        self._externals = {}
 
         # Handler and Iterator: Set while browsing in next_solution operation
         self._handler = None
@@ -394,44 +395,35 @@ class ClingoBackend:
         if predicate_symbol not in self._atoms:
             self._atoms.add(predicate_symbol)
 
-    def _set_external(self, symbol, name):
+    def _load_externals(self):
+        """
+        Loads the externals into the control.
+        This method is called after grounding to ensure that the externals are loaded.
+        """
+        for symbol in self._ctl.symbolic_atoms:
+            if symbol.is_external:
+                symbol_str = str(symbol.symbol)
+                log.debug("Setting external symbol found: %s", symbol_str)
+                self._externals[symbol_str] = ExternalType.Free
+
+    def _set_external(self, symbol, external_type: ExternalType):
         """
         Sets the external value of a symbol.
 
         Args:
             symbol (clingo.Symbol): The clingo symbol to be set
-            name (str): Either "true", "false" or "release"
+            external_type (ExternalType): The type of the external (True_, False_, Release, Free)
         """
-        name = name.strip('"')
-        if name == "release":
-            log.debug(domctl_log(f"ctl.release_external({symbol})"))
-            self._ctl.release_external(symbol)
-            self._externals["released"].add(symbol)
+        self._externals[str(symbol)] = external_type
 
-            if symbol in self._externals["true"]:
-                self._externals["true"].remove(symbol)
-
-            if symbol in self._externals["false"]:
-                self._externals["false"].remove(symbol)
-
-        elif name == "true":
-            log.debug(domctl_log(f"ctl.assign_external({symbol}, True)"))
+        if external_type == ExternalType.Free:
+            self._ctl.assign_external(symbol, None)
+        elif external_type == ExternalType.True_:
             self._ctl.assign_external(symbol, True)
-            self._externals["true"].add(symbol)
-
-            if symbol in self._externals["false"]:
-                self._externals["false"].remove(symbol)
-
-        elif name == "false":
-            log.debug(domctl_log(f"ctl.assign_external({symbol}, False)"))
+        elif external_type == ExternalType.False_:
             self._ctl.assign_external(symbol, False)
-            self._externals["false"].add(symbol)
-
-            if symbol in self._externals["true"]:
-                self._externals["true"].remove(symbol)
-
-        else:
-            raise ValueError(f"Invalid external value {name}. Must be true, false or relase")
+        elif external_type == ExternalType.Release:
+            self._ctl.release_external(symbol)
 
     def _add_assumption(self, symbol, value="true"):
         """
@@ -461,6 +453,7 @@ class ClingoBackend:
         log.debug(domctl_log(f"domctl.ground([({program}, {arguments})])"))
         arguments_symbols = [parse_term(a) for a in arguments]
         self._ctl.ground([(program, arguments_symbols)])
+        self._load_externals()
 
     def _prepare(self):
         """
@@ -827,10 +820,20 @@ class ClingoBackend:
             value (str): The value (release, true or false)
         """
         symbol = parse_term(atom)
-        name = value
+        name = value.strip('"')
+        if name == "release":
+            external_type = ExternalType.Release
+        elif name == "true":
+            external_type = ExternalType.True_
+        elif name == "false":
+            external_type = ExternalType.False_
+        elif name == "free":
+            external_type = ExternalType.Free
+        else:
+            raise ValueError(f"Invalid external value {name}. Must be true, false, release or free")
         self._outdate()
 
-        self._set_external(symbol, name)
+        self._set_external(symbol, external_type)
 
     def select(self, show_prg: str = ""):
         """
@@ -851,8 +854,8 @@ class ClingoBackend:
             )
             self._add_message(message)
         else:
-            symbols_to_ignore = self._externals["true"]
-            symbols_to_ignore.union(self._externals["false"])
+            # Here we ignore the external symbols, before we didn't ignore the released ones.
+            symbols_to_ignore = [s for s in self._externals.keys()]
             if show_prg == "":
                 model = self._model
             else:

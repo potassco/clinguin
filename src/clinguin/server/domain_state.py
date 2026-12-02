@@ -10,7 +10,7 @@ from typing import Optional, Union
 from clingo import Control, String, Symbol, parse_term
 from clingo.symbol import Function
 
-from clinguin.server.data import ClinguinMessage
+from clinguin.server.data import ClinguinMessage, ExternalType
 from clinguin.utils.logging import domctl_log
 
 log = logging.getLogger(__name__)
@@ -364,12 +364,18 @@ class DomainState:
         Includes predicate  ``_clinguin_external/2`` for every external atom that has been set.
         """
         prg = "#defined _clinguin_external/2. "
-        for a in self._backend._externals["true"]:
-            prg += f"_clinguin_external({a!s},true). "
-        for a in self._backend._externals["false"]:
-            prg += f"_clinguin_external({a!s},false). "
-        for a in self._backend._externals["released"]:
-            prg += f"_clinguin_external({a!s},release). "
+        for s, v in self._backend._externals.items():
+            if v == ExternalType.Free:
+                v_str = "free"
+            elif v == ExternalType.True_:
+                v_str = "true"
+            elif v == ExternalType.False_:
+                v_str = "false"
+            elif v == ExternalType.Release:
+                v_str = "release"
+            else:
+                raise ValueError(f"Unknown external type: {v}")
+            prg += f"_clinguin_external({s!s},{v_str}). "
         return prg + "\n"
 
     @property

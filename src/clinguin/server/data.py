@@ -1,6 +1,7 @@
 import os
 from argparse import ArgumentParser
 from dataclasses import dataclass, field, fields
+from enum import IntEnum
 from types import SimpleNamespace
 from typing import Optional
 
@@ -156,3 +157,15 @@ class BackendArgs:
             default=defaults.opt_timeout,
             metavar="",
         )
+
+
+class ExternalType(IntEnum):
+    """
+    Enum class for external types, mimics what will come with clingo 6
+    #TODO update with clingo 6
+    """
+
+    False_ = 2
+    Free = 0
+    Release = 3
+    True_ = 1

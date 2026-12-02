@@ -669,7 +669,7 @@ when(select_btn, click, call,
 % ============================================================
 
 % Unsatisfiable notification.
-elem(unsat_msg, sonner, app_page) :-
+elem(unsat_msg, toast, app_page) :-
     status(unsat).
 
 attr(unsat_msg, title, "Unsatisfiable") :-
@@ -679,11 +679,11 @@ attr(unsat_msg, description,
     "No valid assignment with these choices.") :-
     status(unsat).
 
-attr(unsat_msg, type, danger) :-
+attr(unsat_msg, type, error) :-
     status(unsat).
 
 % Completed assignment notification.
-elem(complete_msg, sonner, app_page) :-
+elem(complete_msg, toast, app_page) :-
     status(complete).
 
 attr(complete_msg, title, "Assignment complete!") :-

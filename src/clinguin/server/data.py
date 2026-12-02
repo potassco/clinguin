@@ -4,6 +4,8 @@ from dataclasses import dataclass, field, fields
 from types import SimpleNamespace
 from typing import Optional
 
+from pydantic import BaseModel
+
 
 @dataclass
 class ClinguinMessage:
@@ -25,29 +27,43 @@ class ClinguinMessage:
     content: str
 
 
+class ContextDto(BaseModel):
+    key: str
+    value: str
+
+
+class OperationRequest(BaseModel):
+    """Request body for the operation endpoint."""
+
+    operation: str
+    context: list[ContextDto] = []
+    files: dict[str, str] = {}
+    client_version: int
+
+
+@dataclass
 class ClinguinFile:
     """
-    A class to represent a Clinguin file.
-    Use for domain, optional, uploaded files.
+    Represents a file in the Clinguin system.
 
     Attributes:
-        path (str): The path to the file.
-        content (str): The content of the file.
+        name (str): The name of the file.
+        path (Optional[str]): The path to the file on the server.
+        content (Optional[str]): The content of the file, if uploaded.
+        active (bool): Whether the file is currently active.
+        optional (bool): Whether the file is optional.
     """
 
-    def __init__(self, path: str, content: str):
-        self.path = path
-        self.content = content
-        # Domain files are always active
-        self.active = False
-        self.initially_active = False
-        self.uploaded = False
+    name: str
+    path: Optional[str] = None
+    content: Optional[str] = field(default=None, repr=False)
+    active: bool = False
+    optional: bool = True
 
-    def __repr__(self):
-        return f"ClinguinFile(path={self.path}, content={self.content})"
-
-    def to_asp_facts(self):
-        return "_clinguin_file_content()"
+    @property
+    def uploaded(self) -> bool:
+        """Check if the file is an uploaded file."""
+        return self.content is not None
 
 
 @dataclass
@@ -56,7 +72,7 @@ class BackendArgs:
 
     VALID_OPT_MODES = {"opt", "enum", "optN", "ignore"}
 
-    domain_files: list[ClinguinFile] = field(default_factory=list)
+    domain_files: list[str] = field(default_factory=list)
     optional_files: list[str] = field(default_factory=list)
     ui_files: list[str] = field(default_factory=list)
     const: list[str] = field(default_factory=list)

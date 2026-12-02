@@ -15,28 +15,14 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSoc
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 
 from clinguin.server.backends import ClingoBackend
+from clinguin.server.data import OperationRequest
 
 from ..utils.logging import colored, configure_logging
 from .css import STATIC_DIR, generate_tailwind_css, remove_generated_css
 
 log = logging.getLogger(__name__)
-
-
-class ContextDto(BaseModel):
-    key: str
-    value: str
-
-
-class OperationRequest(BaseModel):
-    """Request body for the operation endpoint."""
-
-    operation: str
-    context: list[ContextDto] = []
-    files: dict[str, str] = {}
-    client_version: int
 
 
 class Server:

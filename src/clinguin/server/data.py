@@ -68,6 +68,60 @@ class ClinguinFile:
 
 
 @dataclass
+class DynamicRule:
+    """
+    Represents a rule added from the UI.
+
+    Attributes:
+        rule (str): The rule as a string.
+        external (Optional[str]): The external atom associated with the rule to disable/enable.
+        is_active (bool): Whether the rule is currently active.
+        is_incremental (bool): Whether the rule is incrementally in its own program.
+    """
+
+    rule: str
+    external: str
+    is_active: bool = True
+    is_incremental: bool = True
+
+    def __post_init__(self):
+        if not self.rule.endswith("."):
+            raise ValueError("Rule must end with a period.")
+
+    @property
+    def prg(self) -> str:
+        """Get the program representation of the rule."""
+        if self.is_fact:
+            rule_str = self.rule[:-1] + f":- {self.external}."
+        else:
+            rule_str = self.rule[:-1] + f", {self.external}."
+
+        # if self.is_incremental:
+        # return "#program " + self.program_name + ".\n" + rule_str + f" #external {self.external}."
+
+        return rule_str + f" #external {self.external}."
+
+    @property
+    def program_name(self) -> str:
+        """Get the program representation of the rule."""
+        return "prg_" + self.external
+
+    @property
+    def is_fact(self) -> bool:
+        """Check if the rule represents a single atom."""
+        return ":-" not in self.rule
+
+    @property
+    def is_constraint(self) -> bool:
+        """Check if the rule represents a constraint."""
+        return self.rule.startswith(":-")
+
+    def __hash__(self) -> int:
+        """Hash by fields that remain stable while the rule is stored in a set."""
+        return hash((self.rule, self.external))
+
+
+@dataclass
 class BackendArgs:
     """Base arguments for ClingoBackend."""
 

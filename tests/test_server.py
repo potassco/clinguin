@@ -2,19 +2,18 @@
 
 # pylint: disable=redefined-outer-name
 
-import atexit
 import asyncio
+import atexit
 import json
+import logging
 import multiprocessing
 import os
 import signal
 import sys
 import time
-from types import SimpleNamespace
-from typing import Generator
+from collections.abc import Generator
 from pathlib import Path
-
-import logging
+from types import SimpleNamespace
 
 import httpx
 import pytest

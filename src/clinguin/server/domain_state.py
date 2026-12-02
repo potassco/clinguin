@@ -72,6 +72,7 @@ class DomainState:
             "_ds_unsat",  # Keep after all solve calls
             "_ds_assume",
             "_ds_external",
+            "_ds_rule",
             "_ds_atom",
             "_ds_messages",
         ]
@@ -376,6 +377,19 @@ class DomainState:
             else:
                 raise ValueError(f"Unknown external type: {v}")
             prg += f"_clinguin_external({s!s},{v_str}). "
+        return prg + "\n"
+
+    @property
+    def _ds_rule(self):
+        """
+        Adds information about the dynamic rules.
+
+        Includes predicate  ``_clinguin_rule/1`` for every rule that has been added.
+        """
+        prg = "#defined _clinguin_rule/1. "
+        for r in self._backend._rules.values():
+            state = "active" if r.is_active else "inactive"
+            prg += f'_clinguin_rule("{r.rule!s}", {state}). '
         return prg + "\n"
 
     @property

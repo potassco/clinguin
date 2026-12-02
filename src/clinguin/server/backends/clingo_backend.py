@@ -9,13 +9,14 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from clingo import Control, parse_term
+from clingo import Control, Symbol, parse_term
 from clingo.script import enable_python
 
 from clinguin.server.data import (
     BackendArgs,
     ClinguinFile,
     ClinguinMessage,
+    DynamicRule,
     ExternalType,
     OperationRequest,
 )
@@ -44,6 +45,7 @@ class ClingoBackend:
         _ctl (Optional[clingo.Control]): Clingo control object for solving `domain-ctl`.
         _ui_state (Optional[UIState]): UIState object managing UI construction.
         _atoms (set[str]): Set of dynamically defined atoms.
+        _rules (dict[str, DynamicRule]): Set of dynamically defined rules.
         _assumptions (set[tuple[str, bool]]): Set of assumptions (atom, boolean).
         _externals (dict[str, ExternalType]): External atoms (true, false, released, free).
         _handler (Optional[clingo.SolveHandle]): Solve handle for browsing.
@@ -78,6 +80,10 @@ class ClingoBackend:
     _optimal: bool
     _optimizing: bool
     _messages: List[ClinguinMessage]
+    _rules: Dict[str, DynamicRule]
+
+    _auxiliary_symbols: Set[str]
+    _grounded_programs: Set[Tuple[str, Tuple[Symbol, ...]]]
 
     _domain_state_constructors: List[str]
 
@@ -203,6 +209,7 @@ class ClingoBackend:
             _ui_state (Optional[UIState]): A UIState object used to handle the UI construction,
             _atoms (set[str]): Stores dynamically set atoms.
             _assumptions (set[tuple[str, bool]]): Assumptions made during interaction.
+            _rules (dict[str, DynamicRule]): Rules added during the interaction.
             _externals (dict[str, ExternalType]): External atoms.
             _handler (Optional[clingo.SolveHandle]): Solve handle when browsing.
             _iterator (Optional[Iterator]): Iterator for browsing solutions.
@@ -212,6 +219,8 @@ class ClingoBackend:
             _optimal (bool): Whether the current solution is optimal.
             _optimizing (bool): Whether the solver is optimizing.
             _messages (list[ClinguinMessage]): Messages to be displayed in the UI.
+            _grounded_programs (set[tuple[str, tuple[clingo.Symbol, ...]]]): Programs that have been grounded.
+            _auxiliary_symbols (set[str]): Auxiliary symbols generated during the interaction.
         """
         # Context: Set by the general handler of requests
         self._request_payload = None
@@ -226,6 +235,7 @@ class ClingoBackend:
         self._atoms = set()
         self._assumptions = set()
         self._externals = {}
+        self._rules = {}
 
         # Handler and Iterator: Set while browsing in next_solution operation
         self._handler = None
@@ -241,6 +251,9 @@ class ClingoBackend:
         # Messages to be shown in the UI: Set dynamically in operations during the interaction
         self._messages = []
 
+        # Auxiliary symbols: Set dynamically when generating auxiliary symbols
+        self._auxiliary_symbols = set()
+
     def _init_ctl(self):
         """
         Creates the domain control and loads the domain files.
@@ -248,6 +261,9 @@ class ClingoBackend:
         See Also:
             :func:`~_create_ctl`, :func:`~_load_and_add`
         """
+        # List of programs that have been grounded
+        self._grounded_programs = set()
+
         self._create_ctl()
         self._load_and_add()
 
@@ -289,8 +305,22 @@ class ClingoBackend:
                 raise
 
         for atom in self._atoms:
-            log.debug(domctl_log('domctl.add("base", [], {str(atom)} + ".")'))
-            self._ctl.add("base", [], str(atom) + ".")
+            self._add_prg(str(atom) + ".")
+
+        for rule in self._rules.values():
+            self._add_prg(rule.prg)
+
+    def _add_prg(self, prg: str, program_name: str = "base", arguments: list[Symbol] = None):
+        """
+        Adds a program to the control object.
+
+        Arguments:
+            prg (str): The program content.
+            program_name (str): The name of the program (default is "base").
+            arguments (list[Symbol], optional): The list of arguments for the program.
+        """
+        log.debug(domctl_log(f'domctl.add("{program_name}", {arguments or []}, {prg})'))
+        self._ctl.add(program_name, arguments or [], prg)
 
     def _load_file(self, f):
         """
@@ -315,8 +345,19 @@ class ClingoBackend:
         self._ds_constructor.clear_cache()
 
     # ---------------------------------------------
-    # Setters
+    # Setters and Getters
     # ---------------------------------------------
+
+    def _get_new_auxiliary_symbol(self) -> Symbol:
+        """
+        Generates a new auxiliary symbol.
+
+        Returns:
+            Symbol: The newly generated auxiliary symbol.
+        """
+        s = parse_term(f"aux_{len(self._auxiliary_symbols)}")
+        self._auxiliary_symbols.add(str(s))
+        return s
 
     def _add_message(self, message: ClinguinMessage) -> None:
         """
@@ -400,13 +441,15 @@ class ClingoBackend:
         Loads the externals into the control.
         This method is called after grounding to ensure that the externals are loaded.
         """
+        # TODO possible point of performance improvements.
         for symbol in self._ctl.symbolic_atoms:
             if symbol.is_external:
                 symbol_str = str(symbol.symbol)
                 log.debug("Setting external symbol found: %s", symbol_str)
+                # TODO hopefully in clingo 6 we can access the external value on the control
                 self._externals[symbol_str] = ExternalType.Free
 
-    def _set_external(self, symbol, external_type: ExternalType):
+    def _set_external(self, symbol: Symbol, external_type: ExternalType):
         """
         Sets the external value of a symbol.
 
@@ -414,15 +457,20 @@ class ClingoBackend:
             symbol (clingo.Symbol): The clingo symbol to be set
             external_type (ExternalType): The type of the external (True_, False_, Release, Free)
         """
+        if not str(symbol) in self._externals:
+            log.warning("Symbol %s not found in externals", str(symbol))
         self._externals[str(symbol)] = external_type
-
         if external_type == ExternalType.Free:
+            log.debug(domctl_log(f"assign_external({symbol}, None)"))
             self._ctl.assign_external(symbol, None)
         elif external_type == ExternalType.True_:
+            log.debug(domctl_log(f"assign_external({symbol}, True)"))
             self._ctl.assign_external(symbol, True)
         elif external_type == ExternalType.False_:
+            log.debug(domctl_log(f"assign_external({symbol}, False)"))
             self._ctl.assign_external(symbol, False)
         elif external_type == ExternalType.Release:
+            log.debug(domctl_log(f"release_external({symbol})"))
             self._ctl.release_external(symbol)
 
     def _add_assumption(self, symbol, value="true"):
@@ -435,6 +483,51 @@ class ClingoBackend:
         """
         bool_val = value == "true"
         self._assumptions.add((symbol, bool_val))
+
+    def _add_rule(self, rule: str, incremental: bool = True):
+        """
+        Adds a rule to the control.
+
+        Args:
+            rule (str): The rule to be added
+            incremental (bool): Whether the rule is incremental or not. Incremental will ground only the new rule.
+        """
+        external = self._get_new_auxiliary_symbol()
+        dynamic_rule = DynamicRule(rule, str(external), is_incremental=incremental)
+        self._rules[rule] = dynamic_rule
+        if not incremental:
+            self._init_ctl()
+            self._ground()
+            self._outdate()
+            self._activate_rule(dynamic_rule)
+            return
+        # This might throw redefinition error perhaps we want to handle it differently
+        self._add_prg(dynamic_rule.prg, program_name=dynamic_rule.program_name)
+        self._ground(program=dynamic_rule.program_name)
+        self._activate_rule(dynamic_rule)
+        self._outdate()
+
+    def _deactivate_rule(self, dynamic_rule: DynamicRule):
+        """
+        Deactivates a dynamic rule by setting its auxiliary symbol to False.
+
+        Args:
+            dynamic_rule (DynamicRule): The dynamic rule to be deactivated
+        """
+        external_symbol = parse_term(dynamic_rule.external)
+        self._set_external(external_symbol, ExternalType.False_)
+        dynamic_rule.is_active = False
+
+    def _activate_rule(self, dynamic_rule: DynamicRule):
+        """
+        Activates a dynamic rule by setting its auxiliary symbol to True.
+
+        Args:
+            dynamic_rule (DynamicRule): The dynamic rule to be activated
+        """
+        external_symbol = parse_term(dynamic_rule.external)
+        self._set_external(external_symbol, ExternalType.True_)
+        dynamic_rule.is_active = True
 
     # ---------------------------------------------
     # Solving
@@ -452,8 +545,20 @@ class ClingoBackend:
         arguments = [arguments] if not isinstance(arguments, list) else arguments
         log.debug(domctl_log(f"domctl.ground([({program}, {arguments})])"))
         arguments_symbols = [parse_term(a) for a in arguments]
+        grounded_program = (program, tuple(arguments_symbols))
+        if grounded_program in self._grounded_programs:
+            raise ValueError(f"Program {program} with arguments {arguments_symbols} has already been grounded.")
+
         self._ctl.ground([(program, arguments_symbols)])
+        self._grounded_programs.add(grounded_program)
+        # TODO Maybe there is a better way to do this without iterating all symbols clingo 6 might have one
         self._load_externals()
+        for rule in self._rules.values():
+            self._add_prg(rule.prg)
+            if rule.is_active:
+                self._activate_rule(rule)
+            else:
+                self._deactivate_rule(rule)
 
     def _prepare(self):
         """
@@ -503,6 +608,12 @@ class ClingoBackend:
         self._update_ui_state()
         return JsonEncoder.encode(self._ui_state, self._ds_constructor.get_domain_state_dict())
 
+    def update(self):
+        """
+        Updates the UI by clearing the cache and computing the models again.
+        """
+        self._ds_constructor.clear_cache()
+
     def restart(self):
         """
         Restarts the backend. It will initialize all attributes, remove atoms, assumptions and externals,
@@ -522,149 +633,17 @@ class ClingoBackend:
         """
         self._ground(program, arguments)
 
-    def update(self):
+    def set_constant(self, name: str, value: Any):
         """
-        Updates the UI by clearing the cache and computing the models again.
+        Sets a constant value. Will reinitialize the control, ground and set arguments
         """
-        self._ds_constructor.clear_cache()
-
-    def download(self, show_prg=None, file_name="clinguin_download.lp"):
-        """
-        Downloads the current model. It must be selected first via :func:`~select` .
-
-        Arguments:
-            show_prg (_type_, optional): Program to filter output using show statements. Defaults to None.
-            file_name (str, optional): The name of the file for the download. Defaults to "clinguin_download.lp".
-        """
-        if self._model is None:
-            raise RuntimeError("Cant download when there is no model")
-        show_prg = show_prg or ""
-        prg = "\n".join([f"{s}." for s in self._model])
-        ctl = Control()
-        ctl.add("base", [], prg)
-        try:
-            ctl.add("base", [], show_prg.replace('"', ""))
-        except RuntimeError as exc:
-            raise Exception("Show program can't be parsed. Make sure it is a valid clingo program.") from exc
-        ctl.ground([("base", [])])
-        with ctl.solve(yield_=True) as hnd:
-            for m in hnd:
-                atoms = [f"{s!s}." for s in m.symbols(shown=True)]
-
-        final_prg = "\n".join(atoms)
-
-        file_name = file_name.strip('"')
-        with open(file_name, "w", encoding="UTF-8") as file:
-            file.write(final_prg)
-        message = ClinguinMessage(
-            message_id="download_success",
-            message_type="info",
-            title="Download successful",
-            content=f"Information saved in file {file_name}.",
-        )
-        self._add_message(message)
-
-    def clear_atoms(self):
-        """
-        Removes all atoms and resets the backend.
-        and finally updates the model and returns the updated gui as a Json structure.
-        """
+        self._set_constant(name, value)
+        self._init_interactive()
         self._outdate()
-        self._atoms = set()
         self._init_ctl()
         self._ground()
 
-    def add_atom(self, predicate):
-        """
-        Adds an atom, restarts the control and grounds
-
-        Arguments:
-
-            predicate (str): The clingo symbol to be added
-        """
-        predicate_symbol = parse_term(predicate)
-        if predicate_symbol not in self._atoms:
-            self._add_atom(predicate_symbol)
-            self._init_ctl()
-            self._ground()
-            self._outdate()
-
-    def remove_atom(self, predicate):
-        """
-        Removes an atom (if present), restarts the control and grounds again
-
-        Arguments:
-
-            predicate (str): The clingo symbol to be added
-        """
-        predicate_symbol = parse_term(predicate)
-        if predicate_symbol in self._atoms:
-            self._atoms.remove(predicate_symbol)
-            self._init_ctl()
-            self._ground()
-            self._outdate()
-
-    def activate_file(self, name):
-        """
-        Activates an uploaded or configured optional file.
-        """
-        self._store_request_files()
-        file = self._get_file(name)
-        if not file.optional:
-            raise ValueError(f"File {name} is always active")
-        if file.active:
-            return
-        file.active = True
-        try:
-            self._init_ctl()
-            self._ground()
-        except RuntimeError as e:
-            file.active = False
-            self._init_ctl()
-            self._ground()
-            self._add_message(
-                ClinguinMessage(
-                    message_id="file_not_loaded",
-                    message_type="error",
-                    title="File not loaded",
-                    content=f"{name}: {e}",
-                )
-            )
-        self._outdate()
-
-    def deactivate_file(self, name):
-        """
-        Deactivates an optional file, restarts the control and grounds.
-
-        Arguments:
-            name (str): The name of an uploaded file
-        """
-        file = self._get_file(name)
-        if not file.optional:
-            raise ValueError(f"File {name} is always active")
-        if file.active:
-            file.active = False
-            self._init_ctl()
-            self._ground()
-            self._outdate()
-
-    def remove_file(self, name):
-        """
-        Removes an uploaded or configured optional file from this session.
-        Arguments:
-
-            name (str): The name of an uploaded file
-        """
-        file = self._get_file(name)
-        if not file.optional:
-            raise ValueError(f"Domain files cannot be removed: {name}")
-        del self._files[name]
-        if not file.active:
-            return
-        self._init_ctl()
-        self._ground()
-        self._outdate()
-
+    # ------------- Browsing
     def next_solution(self, opt_mode="ignore"):
         """
         Obtains the next solution. If a no browsing has been started yet, then it calls solve,
@@ -732,6 +711,204 @@ class ClingoBackend:
             )
             self._add_message(message)
 
+    def select(self, show_prg: str = ""):
+        """
+        Select the current solution during browsing.
+        All atoms in the solution are added as assumptions in the backend.
+
+        Arguments:
+
+            show_program (str): An optional show program to filter atoms
+
+        """
+        if self._model is None:
+            message = ClinguinMessage(
+                message_id="no_solution",
+                message_type="error",
+                title="No solution",
+                content="There is no solution to be selected.",
+            )
+            self._add_message(message)
+        else:
+            # Here we ignore the external symbols, before we didn't ignore the released ones.
+            symbols_to_ignore = [s for s in self._externals.keys()]
+            symbols_to_ignore += [s for s in self._auxiliary_symbols]
+            if show_prg == "":
+                model = self._model
+            else:
+                model = []
+                ctl = Control(["--warn=none"])
+                try:
+                    ctl.add("base", [], show_prg.strip('"'))
+                except RuntimeError as exc:
+                    raise Exception("Show program can't be parsed. Make sure it is a valid clingo program.") from exc
+                prg = "\n".join([f"{s!s}." for s in self._model])
+                ctl.add("base", [], prg)
+                ctl.ground([("base", [])])
+
+                def add_shown(m):
+                    for s in m.symbols(shown=True):
+                        model.append(s)
+
+                ctl.solve(on_model=add_shown)
+            for s in model:  # pylint: disable=E1133
+                if s not in symbols_to_ignore:
+                    self._add_assumption(s, "true")
+        self._outdate()
+
+    def stop_browsing(self):
+        """
+        Stops the current browsing.
+        """
+        self._outdate()
+
+    def download(self, show_prg=None, file_name="clinguin_download.lp"):
+        """
+        Downloads the current model. It must be selected first via :func:`~select` .
+
+        Arguments:
+            show_prg (_type_, optional): Program to filter output using show statements. Defaults to None.
+            file_name (str, optional): The name of the file for the download. Defaults to "clinguin_download.lp".
+        """
+        if self._model is None:
+            raise RuntimeError("Cant download when there is no model")
+        show_prg = show_prg or ""
+        prg = "\n".join([f"{s}." for s in self._model])
+        ctl = Control()
+        ctl.add("base", [], prg)
+        try:
+            ctl.add("base", [], show_prg.replace('"', ""))
+        except RuntimeError as exc:
+            raise Exception("Show program can't be parsed. Make sure it is a valid clingo program.") from exc
+        ctl.ground([("base", [])])
+        with ctl.solve(yield_=True) as hnd:
+            for m in hnd:
+                atoms = [f"{s!s}." for s in m.symbols(shown=True)]
+
+        final_prg = "\n".join(atoms)
+
+        file_name = file_name.strip('"')
+        with open(file_name, "w", encoding="UTF-8") as file:
+            file.write(final_prg)
+        message = ClinguinMessage(
+            message_id="download_success",
+            message_type="info",
+            title="Download successful",
+            content=f"Information saved in file {file_name}.",
+        )
+        self._add_message(message)
+
+    # -------------- Atoms
+    def clear_atoms(self):
+        """
+        Removes all atoms and resets the backend.
+        and finally updates the model and returns the updated gui as a Json structure.
+        """
+        self._outdate()
+        self._atoms = set()
+        self._init_ctl()
+        self._ground()
+
+    def add_atom(self, predicate):
+        """
+        Adds an atom, restarts the control and grounds
+
+        Arguments:
+
+            predicate (str): The clingo symbol to be added
+        """
+        predicate_symbol = parse_term(predicate)
+        if predicate_symbol not in self._atoms:
+            self._add_atom(predicate_symbol)
+            self._init_ctl()
+            self._ground()
+            self._outdate()
+
+    def remove_atom(self, predicate):
+        """
+        Removes an atom (if present), restarts the control and grounds again
+
+        Arguments:
+
+            predicate (str): The clingo symbol to be added
+        """
+        predicate_symbol = parse_term(predicate)
+        if predicate_symbol in self._atoms:
+            self._atoms.remove(predicate_symbol)
+            self._init_ctl()
+            self._ground()
+            self._outdate()
+
+    # -------------- Files
+    def activate_file(self, name):
+        """
+        Activates an uploaded or configured optional file.
+        """
+        self._store_request_files()
+        file = self._get_file(name)
+        if not file.optional:
+            raise ValueError(f"File {name} is always active")
+        if file.active:
+            return
+        file.active = True
+        try:
+            self._init_ctl()
+            self._ground()
+        except RuntimeError as e:
+            file.active = False
+            self._init_ctl()
+            self._ground()
+            self._add_message(
+                ClinguinMessage(
+                    message_id="file_not_loaded",
+                    message_type="error",
+                    title="File not loaded",
+                    content=f"{name}: {e}",
+                )
+            )
+        self._outdate()
+
+    def deactivate_file(self, name):
+        """
+        Deactivates an optional file, restarts the control and grounds.
+
+        Arguments:
+            name (str): The name of an uploaded file
+        """
+        file = self._get_file(name)
+        if not file.optional:
+            raise ValueError(f"File {name} is always active")
+        if file.active:
+            file.active = False
+            self._init_ctl()
+            self._ground()
+            self._outdate()
+
+    def upload_files(self):
+        """
+        Registers the files sent with this request as optional, inactive files.
+        """
+        self._store_request_files()
+        self._outdate()
+
+    def remove_file(self, name):
+        """
+        Removes an uploaded or configured optional file from this session.
+        Arguments:
+
+            name (str): The name of an uploaded file
+        """
+        file = self._get_file(name)
+        if not file.optional:
+            raise ValueError(f"Domain files cannot be removed: {name}")
+        del self._files[name]
+        if not file.active:
+            return
+        self._init_ctl()
+        self._ground()
+        self._outdate()
+
+    # --------------- Assumptions
     def clear_assumptions(self):
         """
         Removes all assumptions.
@@ -809,6 +986,7 @@ class ClingoBackend:
         if len(to_remove) > 0:
             self._outdate()
 
+    # --------------- Externals
     def set_external(self, atom, value):
         """
         Sets the value of an external. Externals must be defined in the domain files using `#external`.
@@ -835,69 +1013,42 @@ class ClingoBackend:
 
         self._set_external(symbol, external_type)
 
-    def select(self, show_prg: str = ""):
+    # --------------- Rules
+    def add_rule(self, rule, incremental=True):
         """
-        Select the current solution during browsing.
-        All atoms in the solution are added as assumptions in the backend.
+        Adds a dynamic rule to the program. If incremental is True, the rule will be added incrementally.
 
         Arguments:
 
-            show_program (str): An optional show program to filter atoms
-
+            rule (str): The rule to be added
+            incremental (bool): Whether to add the rule incrementally (default: True)
         """
-        if self._model is None:
-            message = ClinguinMessage(
-                message_id="no_solution",
-                message_type="error",
-                title="No solution",
-                content="There is no solution to be selected.",
-            )
-            self._add_message(message)
-        else:
-            # Here we ignore the external symbols, before we didn't ignore the released ones.
-            symbols_to_ignore = [s for s in self._externals.keys()]
-            if show_prg == "":
-                model = self._model
-            else:
-                model = []
-                ctl = Control(["--warn=none"])
-                try:
-                    ctl.add("base", [], show_prg.strip('"'))
-                except RuntimeError as exc:
-                    raise Exception("Show program can't be parsed. Make sure it is a valid clingo program.") from exc
-                prg = "\n".join([f"{s!s}." for s in self._model])
-                ctl.add("base", [], prg)
-                ctl.ground([("base", [])])
+        self._add_rule(rule, incremental)
 
-                def add_shown(m):
-                    for s in m.symbols(shown=True):
-                        model.append(s)
+    def deactivate_rule(self, rule: str):
+        """
+        Deactivates a dynamic rule in the program.
 
-                ctl.solve(on_model=add_shown)
-            for s in model:  # pylint: disable=E1133
-                if s not in symbols_to_ignore:
-                    self._add_assumption(s, "true")
+        Arguments:
+
+            rule (str): The rule to be deactivated
+        """
+        if rule not in self._rules:
+            raise ValueError(f"Rule {rule} not found in the program.")
+
+        self._deactivate_rule(self._rules[rule])
         self._outdate()
 
-    def stop_browsing(self):
+    def activate_rule(self, rule: str):
         """
-        Stops the current browsing.
-        """
-        self._outdate()
+        Activates a dynamic rule in the program.
 
-    def set_constant(self, name: str, value: Any):
-        """
-        Sets a constant value. Will reinitialize the control, ground and set arguments
-        """
-        self._set_constant(name, value)
-        self._init_interactive()
-        self._outdate()
-        self._init_ctl()
-        self._ground()
+        Arguments:
 
-    def upload_files(self):
+            rule (str): The rule to be activated
         """
-        Registers the files sent with this request as optional, inactive files.
-        """
-        self._store_request_files()
+        if rule not in self._rules:
+            raise ValueError(f"Rule {rule} not found in the program.")
+
+        self._activate_rule(self._rules[rule])
         self._outdate()

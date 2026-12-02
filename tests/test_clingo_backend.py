@@ -11,6 +11,7 @@ from clinguin.server.backends import BackendArgs, ClingoBackend
 from clinguin.server.data import (
     ClinguinFile,
     ClinguinMessage,
+    DynamicRule,
     ExternalType,
     OperationRequest,
 )
@@ -145,6 +146,13 @@ def test_init():
     assert backend._messages == []
 
 
+def test_grounding_same_program_twice_raises_value_error():
+    backend = ClingoBackend(BackendArgs(domain_files=["tests/data/encoding.lp"]))
+
+    with pytest.raises(ValueError, match="already been grounded"):
+        backend._ground()
+
+
 def test_interaction_browse_select_download():
     """Test initialization of the logging module."""
     args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])
@@ -247,6 +255,52 @@ def test_interaction_atoms():
 
     backend.clear_atoms()
     assert symbol not in backend._atoms
+
+
+def test_interaction_rules():
+    """Test interaction with dynamic rules."""
+    args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])
+    backend = ClingoBackend(args)
+
+    rule = "object(e):-object(c)."
+    backend.add_rule(rule)
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_rule('object(e):-object(c).',active)" in ds["_ds_rule"]
+    backend.add_assumption("object(c)", "true")
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_all(object(c))" in ds["_ds_cautious"]
+    assert "_all(object(e))" in ds["_ds_cautious"]
+
+    backend.deactivate_rule(rule)
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_rule('object(e):-object(c).',inactive)" in ds["_ds_rule"]
+    assert "_any(object(e))" not in ds["_ds_brave"]
+    backend.activate_rule(rule)
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_rule('object(e):-object(c).',active)" in ds["_ds_rule"]
+    assert "_all(object(e))" in ds["_ds_cautious"]
+
+    # Without incremental
+    rule = "object(f):-object(c)."
+    backend.add_rule(rule, False)
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_rule('object(f):-object(c).',active)" in ds["_ds_rule"]
+    assert "_clinguin_rule('object(e):-object(c).',active)" in ds["_ds_rule"]
+    assert "_all(object(e))" in ds["_ds_cautious"]
+
+    backend.deactivate_rule("object(f):-object(c).")
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_rule('object(f):-object(c).',inactive)" in ds["_ds_rule"]
+    assert "_any(object(f))" not in ds["_ds_brave"]
+
+
+def test_dynamic_rule_hash_is_stable_when_active_state_changes():
+    rule = DynamicRule("object(e).", "external")
+    rules = {rule}
+
+    rule.is_active = False
+
+    assert rule in rules
 
 
 def test_basic_interaction_externals():

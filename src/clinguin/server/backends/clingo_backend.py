@@ -12,7 +12,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from clingo import Control, parse_term
 from clingo.script import enable_python
 
-from clinguin.server.data import BackendArgs, ClinguinFile, ClinguinMessage, OperationRequest
+from clinguin.server.data import (
+    BackendArgs,
+    ClinguinFile,
+    ClinguinMessage,
+    OperationRequest,
+)
 from clinguin.server.domain_state import DomainState
 from clinguin.server.json_encoder import JsonEncoder
 from clinguin.server.ui import UIState
@@ -126,7 +131,11 @@ class ClingoBackend:
         return self._assumptions
 
     @property
-    def _context(self):
+    def _context(self) -> list[Any]:
+        """
+        Gets the current context from the request payload.
+        The context is used by the frontend to store relevant information about the current state of the operation.
+        """
         return self._request_payload.context if self._request_payload else []
 
     # ---------------------------------------------
@@ -649,11 +658,16 @@ class ClingoBackend:
     def remove_file(self, name):
         """
         Removes an uploaded or configured optional file from this session.
+        Arguments:
+
+            name (str): The name of an uploaded file
         """
         file = self._get_file(name)
         if not file.optional:
             raise ValueError(f"Domain files cannot be removed: {name}")
         del self._files[name]
+        if not file.active:
+            return
         self._init_ctl()
         self._ground()
         self._outdate()

@@ -12,7 +12,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from clingo import Control, parse_term
 from clingo.script import enable_python
 
-from clinguin.server.data import BackendArgs, ClinguinMessage
+from clinguin.server.data import (
+    BackendArgs,
+    ClinguinFile,
+    ClinguinMessage,
+    OperationRequest,
+)
 from clinguin.server.domain_state import DomainState
 from clinguin.server.json_encoder import JsonEncoder
 from clinguin.server.ui import UIState
@@ -24,22 +29,6 @@ enable_python()
 # pylint: disable=attribute-defined-outside-init
 log = logging.getLogger(__name__)
 
-# class ClinguinFile():
-#     """
-#     A class to represent a Clinguin file.
-
-#     Attributes:
-#         path (str): The path to the file.
-#         content (str): The content of the file.
-#     """
-
-#     def __init__(self, path: str, content: str):
-#         self.path = path
-#         self.content = content
-
-#     def __repr__(self):
-#         return f"ClinguinFile(path={self.path}, content={self.content})"
-
 
 class ClingoBackend:
     """
@@ -50,7 +39,7 @@ class ClingoBackend:
         _ds_constructor (DomainState): DomainState constructor to generate the domain state.
 
         _constants (dict[str, str]): Constants that might be set interactively.
-        _context (list): Stores the context during interactions.
+        _last_request_payload (OperationRequest): Stores the info of the request
         _ctl (Optional[clingo.Control]): Clingo control object for solving `domain-ctl`.
         _ui_state (Optional[UIState]): UIState object managing UI construction.
         _atoms (set[str]): Set of dynamically defined atoms.
@@ -72,13 +61,14 @@ class ClingoBackend:
     ds_class = DomainState
 
     # Set on the initialization
-    _context: List[Any]
+    _request_payload: Optional[OperationRequest]
     _ctl: Optional[Any]
     _ui_state: Optional[Any]  # UIState class
     _atoms: Set[str]
     _assumptions: Set[Tuple[str, bool]]
     _externals: Dict[str, Set[str]]
     _constants: Dict[str, str]
+    _files: Dict[str, ClinguinFile]
     _handler: Optional[Any]  # clingo.SolveHandle
     _iterator: Optional[Any]
     _model: Optional[List[Any]]  # clingo.Symbol
@@ -140,6 +130,14 @@ class ClingoBackend:
         """
         return self._assumptions
 
+    @property
+    def _context(self) -> list[Any]:
+        """
+        Gets the current context from the request payload.
+        The context is used by the frontend to store relevant information about the current state of the operation.
+        """
+        return self._request_payload.context if self._request_payload else []
+
     # ---------------------------------------------
     # Initialization
     # ---------------------------------------------
@@ -181,6 +179,11 @@ class ClingoBackend:
         Raises:
             ValueError: If a constant is provided in an invalid format.
         """
+        self._files = {}
+        for path in self._args.domain_files:
+            self._add_file(ClinguinFile(name=Path(path).name, path=path, active=True, optional=False))
+        for path in self._args.optional_files:
+            self._add_file(ClinguinFile(name=Path(path).name, path=path))
 
         self._constants = {}
         if self._args.const is not None:
@@ -195,8 +198,6 @@ class ClingoBackend:
 
         Sets:
             _context (list): A list to store the context set by the general handler of requests.
-            _uploaded_files (dict[str, str]): A dictionary to store uploaded files with their content.
-            _active_files (list[str]): A list to store the names of active files.
             _ctl (Optional[clingo.Control]): The domain control set in `_init_ctl`.
             _ui_state (Optional[UIState]): A UIState object used to handle the UI construction,
             _atoms (set[str]): Stores dynamically set atoms.
@@ -212,10 +213,7 @@ class ClingoBackend:
             _messages (list[ClinguinMessage]): Messages to be displayed in the UI.
         """
         # Context: Set by the general handler of requests
-        self._context = []
-
-        self._uploaded_files = {}
-        self._active_files = []
+        self._request_payload = None
 
         # Domain Control: Set in _init_ctl
         self._ctl = None
@@ -276,29 +274,22 @@ class ClingoBackend:
         See Also:
             :func:`~_load_file`
         """
-        for f in self._args.domain_files:
-            path = Path(f)
-            if not path.is_file():
-                log.critical("File %s does not exist", f)
-                raise FileNotFoundError(f"File {f} does not exist")
-
+        for f in self._files.values():
+            if not f.active:
+                continue
+            if f.uploaded:
+                log.debug(domctl_log(f'domctl.add("base", [], <content of {f.name}>)'))
+                self._ctl.add("base", [], f.content)
+                continue
             try:
-                self._load_file(f)
+                self._load_file(f.path)
             except Exception as e:
-                log.critical(
-                    "Failed to load file %s (there is likely a syntax error in this logic program file).",
-                    f,
-                )
-                log.critical(str(e))
-                raise e
+                log.critical("Error loading file %s: %s", f.path, e)
+                raise
 
         for atom in self._atoms:
             log.debug(domctl_log('domctl.add("base", [], {str(atom)} + ".")'))
             self._ctl.add("base", [], str(atom) + ".")
-
-        for name in self._active_files:
-            log.debug(domctl_log(f'domctl.add("base", [], <content of {name}>)'))
-            self._ctl.add("base", [], self._uploaded_files[name])
 
     def _load_file(self, f):
         """
@@ -344,14 +335,40 @@ class ClingoBackend:
         """
         self._messages.clear()
 
-    def _set_context(self, context):
+    def _set_request_payload(self, request_payload: OperationRequest):
         """
-        Sets the context. Used by general endpoint handler after a request.
+        Sets the request payload. Used by general endpoint handler after a request.
 
         Arguments:
-            context: The context dictionary
+            request_payload: The request payload object
         """
-        self._context = context
+        self._request_payload = request_payload
+
+    def _add_file(self, file: ClinguinFile) -> None:
+        """
+        Registers a file. Uploaded files may replace existing files with the same name
+        """
+        existing_file = self._files.get(file.name)
+        if existing_file is not None and not existing_file.uploaded:
+            raise ValueError(f"File {file.name} already exists.")
+        self._files[file.name] = file
+
+    def _get_file(self, name: str) -> ClinguinFile:
+        """
+        Returns a registered file or raises a ValueError if the file is not found.
+        """
+        if name not in self._files:
+            raise ValueError(f"File {name} not found.")
+        return self._files[name]
+
+    def _store_request_files(self) -> None:
+        """
+        Registers the files sent with the current request as uploaded files.
+        """
+        if self._request_payload is None:
+            return
+        for name, content in self._request_payload.files.items():
+            self._add_file(ClinguinFile(name, content=content))
 
     def _set_constant(self, name: str, value: Any) -> None:
         """
@@ -596,37 +613,64 @@ class ClingoBackend:
 
     def activate_file(self, name):
         """
-        Adds an uploaded file to the domain, restarts the control and grounds.
-
-        Arguments:
-            name (str): The name of an uploaded file
+        Activates an uploaded or configured optional file.
         """
-        if name not in self._uploaded_files:
-            raise ValueError(f"File not uploaded: {name}")
-        if name not in self._active_files:
-            self._active_files.append(name)
+        self._store_request_files()
+        file = self._get_file(name)
+        if not file.optional:
+            raise ValueError(f"File {name} is always active")
+        if file.active:
+            return
+        file.active = True
         try:
             self._init_ctl()
             self._ground()
-        except RuntimeError as e:  # syntax or grounding error in the file
-            self._active_files.remove(name)
+        except RuntimeError as e:
+            file.active = False
             self._init_ctl()
             self._ground()
-            raise ValueError(f"Could not load {name}: {e}") from e
+            self._add_message(
+                ClinguinMessage(
+                    message_id="file_not_loaded",
+                    message_type="error",
+                    title="File not loaded",
+                    content=f"{name}: {e}",
+                )
+            )
         self._outdate()
 
     def deactivate_file(self, name):
         """
-        Removes an uploaded file from the domain again.
+        Deactivates an optional file, restarts the control and grounds.
 
         Arguments:
             name (str): The name of an uploaded file
         """
-        if name in self._active_files:
-            self._active_files.remove(name)
+        file = self._get_file(name)
+        if not file.optional:
+            raise ValueError(f"File {name} is always active")
+        if file.active:
+            file.active = False
             self._init_ctl()
             self._ground()
             self._outdate()
+
+    def remove_file(self, name):
+        """
+        Removes an uploaded or configured optional file from this session.
+        Arguments:
+
+            name (str): The name of an uploaded file
+        """
+        file = self._get_file(name)
+        if not file.optional:
+            raise ValueError(f"Domain files cannot be removed: {name}")
+        del self._files[name]
+        if not file.active:
+            return
+        self._init_ctl()
+        self._ground()
+        self._outdate()
 
     def next_solution(self, opt_mode="ignore"):
         """
@@ -847,3 +891,10 @@ class ClingoBackend:
         self._outdate()
         self._init_ctl()
         self._ground()
+
+    def upload_files(self):
+        """
+        Registers the files sent with this request as optional, inactive files.
+        """
+        self._store_request_files()
+        self._outdate()

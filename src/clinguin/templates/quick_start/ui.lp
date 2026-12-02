@@ -27,6 +27,8 @@
 % ### Messages
 % Handles clinguin messages by showing alerts to the user
 #include "ui-messages.lp".
+% #include "ui-messages-toast.lp".   % alternative: messages as toasts
+
 	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution).
 	% ignore_message_type(info;error;warning;success).
 % ---------------------------------------------------

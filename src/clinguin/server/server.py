@@ -1,5 +1,6 @@
 """Server module for handling HTTP and WebSocket connections, and redirecting operations to the backend."""
 
+import atexit
 import logging
 import sys
 import time
@@ -15,28 +16,14 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSoc
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 
 from clinguin.server.backends import ClingoBackend
+from clinguin.server.data import OperationRequest
 
 from ..utils.logging import colored, configure_logging
 from .css import STATIC_DIR, generate_tailwind_css, remove_generated_css
 
 log = logging.getLogger(__name__)
-
-
-class ContextDto(BaseModel):
-    key: str
-    value: str
-
-
-class OperationRequest(BaseModel):
-    """Request body for the operation endpoint."""
-
-    operation: str
-    context: list[ContextDto] = []
-    files: dict[str, str] = {}
-    client_version: int
 
 
 class Server:
@@ -64,6 +51,7 @@ class Server:
         self.backend_args = backend_args
 
         generate_tailwind_css(self.backend_args.ui_files)
+        atexit.register(remove_generated_css)
 
         self.port = port
         self.host = host
@@ -121,10 +109,7 @@ class Server:
     def run(self) -> None:
         """Run the FastAPI server."""
         log.info("🚀 Starting server on %s:%s", self.host, self.port)
-        try:
-            uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
-        finally:
-            remove_generated_css()
+        uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
 
     async def log_requests(
         self, request: Request, call_next: Callable[[Request], Coroutine[Any, Any, Response]]
@@ -198,9 +183,8 @@ class Server:
             )
             log.debug(f"=>=> session={session} | version={request_body.client_version}")
 
-            backend._set_context(request_body.context)
+            backend._set_request_payload(request_body)
             backend._clear_messages()
-            backend._uploaded_files.update(request_body.files)
             operation_result = self._execute_backend_operation(backend, request_body.operation)
 
             self.version += 1

@@ -2,14 +2,13 @@
 Test cases for main application functionality using pytest.
 """
 
-import pytest
-
-from clinguin.utils import logging
-from clinguin.utils.logging import get_logger
-from clinguin.server.backends import ClingoBackend, BackendArgs
-from clingo import parse_term
 import os
-import json
+
+import pytest
+from clingo import parse_term
+
+from clinguin.server.backends import BackendArgs, ClingoBackend
+from clinguin.server.data import ClinguinFile, ClinguinMessage, OperationRequest
 
 
 def test_args_invalid_path():
@@ -27,9 +26,91 @@ def test_args_invalid_const_format():
         BackendArgs(domain_files=["tests/data/encoding.lp"], const=["c,1"])
 
 
+def test_args_invalid_optional_path():
+    with pytest.raises(ValueError):
+        BackendArgs(optional_files=["wrong/optional.lp"])
+
+
+def test_optional_files_initialized(tmp_path):
+    optional_file = tmp_path / "optional.lp"
+    optional_file.write_text("optional_fact.", encoding="utf-8")
+
+    backend = ClingoBackend(BackendArgs(optional_files=[str(optional_file)]))
+
+    assert backend._files["optional.lp"] == ClinguinFile("optional.lp", path=str(optional_file))
+
+
+def test_optional_files_in_domain_state(tmp_path):
+    optional_file = tmp_path / "optional.lp"
+    optional_file.write_text("optional_fact.", encoding="utf-8")
+
+    backend = ClingoBackend(BackendArgs(optional_files=[str(optional_file)]))
+
+    files_state = backend._ds_constructor._ds_files
+
+    assert '_clinguin_optional_file("optional.lp").' in files_state
+    assert '_clinguin_file_content("optional.lp"' not in files_state
+    assert '_clinguin_active_file("optional.lp").' not in files_state
+
+
+def test_domain_files_initialized():
+    backend = ClingoBackend(BackendArgs(domain_files=["tests/data/encoding.lp"]))
+    files_state = backend._ds_constructor._ds_files
+
+    assert backend._files["encoding.lp"] == ClinguinFile(
+        "encoding.lp", path="tests/data/encoding.lp", active=True, optional=False
+    )
+    assert '_clinguin_file("encoding.lp").' in files_state
+    assert '_clinguin_active_file("encoding.lp").' in files_state
+    assert '_clinguin_optional_file("encoding.lp").' not in files_state
+
+
+def test_domain_files_cannot_be_changed():
+    backend = ClingoBackend(BackendArgs(domain_files=["tests/data/encoding.lp"]))
+    for operation in (backend.activate_file, backend.deactivate_file, backend.remove_file):
+        with pytest.raises(ValueError):
+            operation("encoding.lp")
+
+
+def test_activate_deactivate_optional_file():
+    backend = ClingoBackend(BackendArgs(optional_files=["tests/data/file_handling/optional-one.lp"]))
+
+    backend.activate_file("optional-one.lp")
+    assert backend._files["optional-one.lp"].active
+    assert '_clinguin_active_file("optional-one.lp").' in backend._ds_constructor._ds_files
+
+    backend.deactivate_file("optional-one.lp")
+    assert not backend._files["optional-one.lp"].active
+
+
+def test_activate_invalid_file():
+    backend = ClingoBackend(BackendArgs(optional_files=["tests/data/file_handling/upload-invalid.lp"]))
+
+    backend.activate_file("upload-invalid.lp")
+
+    assert not backend._files["upload-invalid.lp"].active
+    assert [m.message_id for m in backend._messages] == ["file_not_loaded"]
+
+
+def test_upload_and_activate_from_request():
+    backend = ClingoBackend(BackendArgs(domain_files=["tests/data/encoding.lp"]))
+
+    backend._set_request_payload(OperationRequest(operation="upload_files", client_version=0, files={"up.lp": "up."}))
+    backend.upload_files()
+    assert backend._files["up.lp"].uploaded
+    assert not backend._files["up.lp"].active
+
+    backend._set_request_payload(
+        OperationRequest(operation="activate_file", client_version=0, files={"new.lp": "new."})
+    )
+    backend.activate_file("new.lp")
+    assert backend._files["new.lp"].active
+
+
 def test_args_defaults():
     args = BackendArgs(domain_files=["tests/data/encoding.lp"])
     assert args.domain_files == ["tests/data/encoding.lp"]
+    assert args.optional_files == []
     assert args.ui_files == []
     assert args.const == []
     assert args.clingo_ctl_arg == []
@@ -81,11 +162,15 @@ def test_interaction_browse_select_download():
     assert "_clinguin_browsing" in ds["_ds_browsing"]
 
     backend.download()
-    assert backend._messages[0] == ("Download successful", "Information saved in file clinguin_download.lp.", "success")
+    assert backend._messages[0] == ClinguinMessage(
+        "download_success", "info", "Download successful", "Information saved in file clinguin_download.lp."
+    )
     assert os.path.isfile("clinguin_download.lp")
 
     backend.download("", "my_file.lp")
-    assert backend._messages[1] == ("Download successful", "Information saved in file my_file.lp.", "success")
+    assert backend._messages[0] == ClinguinMessage(
+        "download_success", "info", "Download successful", "Information saved in file clinguin_download.lp."
+    )
     assert os.path.isfile("my_file.lp")
 
     os.remove("clinguin_download.lp")
@@ -221,7 +306,15 @@ def test_ds():
         "_any(object(c))",
         "_any(object(d))",
     }
-    assert set(ds["_ds_model"]) == {"object(a)", "object(b)", "object(c)"}
+    assert set(ds["_ds_model"]) == {
+        "object(a)",
+        "object(b)",
+        "object(c)",
+        "_clinguin_model(object(a))",
+        "_clinguin_model(object(b))",
+        "_clinguin_model(object(c))",
+    }
+
     assert ds["_ds_opt"] == ["_clinguin_cost(())"]
     assert ds["_ds_unsat"] == []
     assert ds["_ds_assume"] == []

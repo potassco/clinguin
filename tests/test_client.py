@@ -86,7 +86,7 @@ def websocket_proxy(monkeypatch):
     upstream = SimpleNamespace(recv=AsyncMock(side_effect=recv))
     connection = AsyncMock()
     connection.__aenter__.return_value = upstream
-    monkeypatch.setattr("clinguin.client.client.websockets.connect", lambda url: connection)
+    monkeypatch.setattr("clinguin.client.client.websockets.connect", lambda url, **kwargs: connection)
     incoming.put_nowait({"type": "websocket.connect"})
     websocket = WebSocket({"type": "websocket"}, incoming.get, outgoing.put)
     return SimpleNamespace(
@@ -306,6 +306,8 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
                 theme=None,
                 assets=None,
                 log=logging.INFO,
+                dev=False,
+                inspect=False,
             )
         ),
     )

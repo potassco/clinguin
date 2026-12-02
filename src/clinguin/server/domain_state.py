@@ -194,16 +194,21 @@ class DomainState:
 
     @property
     def _ds_files(self):
-        """Uploaded and active files."""
+        """Files known to the backend and their state."""
         prg = (
-            "#defined _clinguin_optional_file/1. #defined _clinguin_active_file/1. "
-            "#defined _clinguin_file_content/2. "
+            "#defined _clinguin_file/1. #defined _clinguin_optional_file/1. "
+            "#defined _clinguin_active_file/1. #defined _clinguin_file_content/2. "
         )
-        for name, content in self._backend._uploaded_files.items():
-            prg += f"_clinguin_optional_file({String(name)}). "
-            prg += f"_clinguin_file_content({String(name)}, {String(content)}). "
-        for name in self._backend._active_files:
-            prg += f"_clinguin_active_file({String(name)}). "
+
+        for f in self._backend._files.values():
+            name = String(f.name)
+            prg += f"_clinguin_file({name}). "
+            if f.optional:
+                prg += f"_clinguin_optional_file({name}). "
+            if f.active:
+                prg += f"_clinguin_active_file({name}). "
+            if f.uploaded:
+                prg += f"_clinguin_file_content({name},{String(f.content)}). "
         return prg + "\n"
 
     @cached_property

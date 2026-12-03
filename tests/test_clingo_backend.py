@@ -238,6 +238,17 @@ def test_interaction_assumptions():
     backend.remove_assumption("object(c)")
     assert (symbolc, False) not in backend._assumptions
 
+    backend.add_assumption("object(c)", True)
+    assert (symbolc, True) in backend._assumptions
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_assume(object(c),true)" in ds["_ds_assume"]
+
+    backend.clear_assumptions()
+    backend.add_assumption("object(c)", False)
+    assert (symbolc, False) in backend._assumptions
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_assume(object(c),false)" in ds["_ds_assume"]
+
 
 def test_interaction_atoms():
     """Test initialization of the logging module."""
@@ -301,6 +312,42 @@ def test_dynamic_rule_hash_is_stable_when_active_state_changes():
     rule.is_active = False
 
     assert rule in rules
+
+
+def test_explanation():
+    args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])
+    backend = ClingoBackend(args)
+
+    # Initially, there should be no explanation
+    backend.add_rule("{object(e)}.", False)
+    backend.add_rule("active.", False)
+    backend.add_rule(":-object(e), object(c), active.", False)
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_explanation" not in ds["_ds_explanation"]
+    assert "_any(object(e))" in ds["_ds_brave"]
+    assert "_all(object(e))" not in ds["_ds_cautious"]
+    backend.add_assumption("object(c)", "true")
+    backend.add_assumption("object(a)", "true")  # Just extra to make sure not included
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_all(object(c))" in ds["_ds_cautious"]
+    assert "_clinguin_unsat" not in ds["_ds_unsat"]
+
+    backend.add_assumption("object(e)", "true")
+    backend.explain()
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_explanation" in ds["_ds_explanation"]
+    assert "_clinguin_explanation(object(e))" in ds["_ds_explanation"]
+    assert "_clinguin_explanation(object(c))" in ds["_ds_explanation"]
+    assert "_clinguin_explanation(object(a))" not in ds["_ds_explanation"]
+
+    backend.remove_assumption("object(e)")
+    with pytest.raises(RuntimeError):
+        # SAT should give error
+        backend.explain()
+
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_explanation" not in ds["_ds_explanation"]
+    assert "_all(object(e))" not in ds["_ds_cautious"]
 
 
 def test_basic_interaction_externals():

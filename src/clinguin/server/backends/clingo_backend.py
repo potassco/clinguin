@@ -6,9 +6,16 @@ Module that contains the ClingoBackend.
 
 import logging
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from clingexplaid.preprocessors import (
+    AssumptionPreprocessor,
+    FilterSignature,
+)
+from clingexplaid.unsat import SubsetComputer
+from clingexplaid.unsat.sets import Subset
 from clingo import Control, Symbol, parse_term
 from clingo.script import enable_python
 
@@ -82,6 +89,10 @@ class ClingoBackend:
     _messages: List[ClinguinMessage]
     _rules: Dict[str, DynamicRule]
 
+    # _explanation_signatures: Set[Tuple[str, int]]
+    _explanation_mus: Optional[Subset]
+    _assumption_transformer: Optional[AssumptionPreprocessor]
+
     _auxiliary_symbols: Set[str]
     _grounded_programs: Set[Tuple[str, Tuple[Symbol, ...]]]
 
@@ -144,6 +155,28 @@ class ClingoBackend:
         The context is used by the frontend to store relevant information about the current state of the operation.
         """
         return self._request_payload.context if self._request_payload else []
+
+    @property
+    def _explanation_on(self) -> bool:
+        """
+        Property to tell if explanations are currently enabled.
+        """
+        return self._assumption_transformer is not None
+
+    # ---------------------------------------------
+    # Request Preparation
+    # ---------------------------------------------
+
+    def _prepare_request(self, request_payload: OperationRequest):
+        """
+        Ran before the execution of a new operation.
+        Sets the request payload.
+
+        Arguments:
+            request_payload: The request payload object
+        """
+        self._request_payload = request_payload
+        self._messages.clear()
 
     # ---------------------------------------------
     # Initialization
@@ -254,6 +287,10 @@ class ClingoBackend:
         # Auxiliary symbols: Set dynamically when generating auxiliary symbols
         self._auxiliary_symbols = set()
 
+        # Explanation
+        self._explanation_mus = None
+        self._assumption_transformer = None
+
     def _init_ctl(self):
         """
         Creates the domain control and loads the domain files.
@@ -294,9 +331,9 @@ class ClingoBackend:
         for f in self._files.values():
             if not f.active:
                 continue
-            if f.uploaded:
+            if f.uploaded and f.content:
                 log.debug(domctl_log(f'domctl.add("base", [], <content of {f.name}>)'))
-                self._ctl.add("base", [], f.content)
+                self._add_prg(f.content)
                 continue
             try:
                 self._load_file(f.path)
@@ -320,6 +357,10 @@ class ClingoBackend:
             arguments (list[Symbol], optional): The list of arguments for the program.
         """
         log.debug(domctl_log(f'domctl.add("{program_name}", {arguments or []}, {prg})'))
+        if self._explanation_on:
+            self._assumption_transformer.process(prg)
+            return
+
         self._ctl.add(program_name, arguments or [], prg)
 
     def _load_file(self, f):
@@ -330,6 +371,10 @@ class ClingoBackend:
             f (str): The file path
         """
         log.debug(domctl_log(f"domctl.load({f!s})"))
+        if self._explanation_on:
+            self._assumption_transformer.process_files([str(f)])
+            return
+
         self._ctl.load(str(f))
 
     def _outdate(self):
@@ -342,6 +387,8 @@ class ClingoBackend:
             self._handler = None
         self._iterator = None
         self._model = None
+        self._explanation_mus = None
+        self._assumption_transformer = None
         self._ds_constructor.clear_cache()
 
     # ---------------------------------------------
@@ -369,22 +416,6 @@ class ClingoBackend:
         """
         log.info("Adding message: %s", message)
         self._messages.append(message)
-
-    def _clear_messages(self) -> None:
-        """
-        Clears a messages from the backend's message list.
-
-        """
-        self._messages.clear()
-
-    def _set_request_payload(self, request_payload: OperationRequest):
-        """
-        Sets the request payload. Used by general endpoint handler after a request.
-
-        Arguments:
-            request_payload: The request payload object
-        """
-        self._request_payload = request_payload
 
     def _add_file(self, file: ClinguinFile) -> None:
         """
@@ -479,9 +510,9 @@ class ClingoBackend:
 
         Args:
             symbol (clingo.Symbol): The clingo symbol to be added as a True assumption
-            value (true): The value of the assumption either "true" or "false"
+            value (str or bool): The value of the assumption, either "true"/"false" or True/False
         """
-        bool_val = value == "true"
+        bool_val = value if isinstance(value, bool) else value == "true"
         self._assumptions.add((symbol, bool_val))
 
     def _add_rule(self, rule: str, incremental: bool = True):
@@ -672,7 +703,7 @@ class ClingoBackend:
             model = next(self._iterator)
             self._ds_constructor.clear_cache(["_ds_model"])
             self._on_model(model)
-            self._model = model.symbols(shown=True, atoms=True, theory=True)
+            self._model = model.symbols(shown=True, atoms=not self._args.explicit_show, theory=True)
             while optimizing and not model.optimality_proven:
                 if len(model.cost) == 0:
                     message = ClinguinMessage(
@@ -694,7 +725,7 @@ class ClingoBackend:
                 self._ds_constructor.clear_cache(["_ds_model"])
                 self._on_model(model)
 
-            self._model = model.symbols(shown=True, atoms=True, theory=True)
+            self._model = model.symbols(shown=True, atoms=not self._args.explicit_show, theory=True)
         except StopIteration:
             if optimizing:
                 m = "No more optimal solutions"
@@ -934,7 +965,7 @@ class ClingoBackend:
         Arguments:
 
             atom (str): The clingo symbol to be added as a true assumption
-            value (str): The value of the assumption either "true" or "false"
+            value (str or bool): The value of the assumption, either "true"/"false" or True/False
         """
         atom_symbol = parse_term(atom)
         if atom_symbol not in [a[0] for a in self._assumptions]:
@@ -1052,3 +1083,41 @@ class ClingoBackend:
 
         self._activate_rule(self._rules[rule])
         self._outdate()
+
+    def explain(self, assumption_signatures: Sequence[Tuple[str, int]] = None):
+        """
+        Provides an explanation for the current state of the program.
+
+        Arguments:
+
+            assumption_signatures (Sequence[Tuple[str, int]], optional): A sequence of predicate signatures to filter assumptions.
+                Each signature is a tuple of predicate name and arity. If None, no filtering is applied and only assumptions added by the user are considered.
+
+        Returns:
+
+            UnsatisfiableSubset: The minimal unsatisfiable subset of assumptions, if any.
+        """
+        current_control = self._ctl
+        assumptions = self._assumption_list
+        if assumption_signatures is not None:
+            self._create_ctl()
+            filters = {FilterSignature(s, a) for s, a in assumption_signatures}
+            # pylint: disable=attribute-defined-outside-init
+            self._assumption_transformer = AssumptionPreprocessor(
+                control=self._ctl,
+                filters=filters,
+            )
+            self._load_and_add()
+            self._ground()
+            assumptions += list(self._assumption_transformer.assumptions)
+
+        sc = SubsetComputer(self._ctl, assumptions)
+
+        def set_explanation_core(core) -> None:
+            self._explanation_mus = sc.mus(core)
+
+        result = self._ctl.solve(assumptions=assumptions, on_core=set_explanation_core)
+        if not result.unsatisfiable:
+            raise RuntimeError("Program should be unsatisfiable for this explanation feature to work.")
+
+        self._ctl = current_control

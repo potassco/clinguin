@@ -12,7 +12,14 @@ from typing import Any, Callable
 
 import uvicorn
 from clingo import Function, SymbolType, parse_term
-from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -183,8 +190,7 @@ class Server:
             )
             log.debug(f"=>=> session={session} | version={request_body.client_version}")
 
-            backend._set_request_payload(request_body)
-            backend._clear_messages()
+            backend._prepare_request(request_body)
             operation_result = self._execute_backend_operation(backend, request_body.operation)
 
             self.version += 1
@@ -205,16 +211,6 @@ class Server:
                 status_code=500,
                 detail=f"Failed to execute operation '{request_body.operation}': {e}",
             ) from e
-
-        """ # TODO call actual operation
-        # Example operation handling
-        operation_result = {"message": f"Executed operation: {request_body.operation}"}
-
-        # Increment version and notify all clients in single-backend mode
-        self.version += 1
-        await self.notify_clients(exclude_session_id=session)
-
-        return {"result": operation_result, "version": self.version} """
 
     # ---------- Helper methods ----------
 

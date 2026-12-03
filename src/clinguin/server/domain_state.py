@@ -75,6 +75,7 @@ class DomainState:
             "_ds_rule",
             "_ds_atom",
             "_ds_messages",
+            "_ds_explanation",
         ]
 
     def clear_cache(self, methods: Optional[list[str]] = None):
@@ -117,6 +118,7 @@ class DomainState:
             self._backend._ctl,
             self._backend._assumption_list,
             self._backend._on_model,
+            include_all_atoms=not self._backend._args.explicit_show,
         )
         self._backend._unsat_core = ucore
         if symbols is None:
@@ -163,8 +165,14 @@ class DomainState:
         for f in self._domain_state_constructors:
             prg = getattr(self, f)
             ctl = Control(["0"])
-            ctl.add("base", [], prg)
-            ctl.ground([("base", [])])
+            try:
+                ctl.add("base", [], prg)
+                ctl.ground([("base", [])])
+            except RuntimeError:
+                log.error("Error obtaining symbols of domain constructor %s. Program with invalid syntax:\n%s", f, prg)
+                raise RuntimeError(
+                    f"Error obtaining symbols of domain constructor {f}. Program with invalid syntax: \n{prg}"
+                )
             symbols = []
             with ctl.solve(yield_=True) as handle:
                 for m in handle:
@@ -232,7 +240,12 @@ class DomainState:
                 domctl_log(f"domctl.solve({[(str(a),b) for a,b in self._backend._assumption_list]}, yield_=True)")
             )
 
-            symbols, ucore = self.solve(self._backend._ctl, self._backend._assumption_list, self._backend._on_model)
+            symbols, ucore = self.solve(
+                self._backend._ctl,
+                self._backend._assumption_list,
+                self._backend._on_model,
+                include_all_atoms=not self._backend._args.explicit_show,
+            )
             self._backend._unsat_core = ucore
             if symbols is None:
                 log.warning("Got an UNSAT result with the given domain encoding.")
@@ -308,7 +321,7 @@ class DomainState:
         """
         Adds information about the statisfiablity of the domain control
 
-        Includes predicate ``_clinguin_unsat/0`` if the domain control is unsat
+        Includes predicate ``/0`` if the domain control is unsat
         """
         prg = "#defined _clinguin_unsat/0. "
         if self._backend._unsat_core is not None:
@@ -440,6 +453,20 @@ class DomainState:
             prg += f'_clinguin_message({message.message_id},{message.message_type},"{message.title}","{message.content}"). '
         return prg + "\n"
 
+    @property
+    def _ds_explanation(self):
+        """
+        Adds explanation information to the domain state.
+
+        Includes predicate ``_clinguin_explanation/1`` for each assumption in the minimal unsatisfiable subset.
+        """
+        prg = "#defined _clinguin_explanation/1. #defined _clinguin_explanation/0."
+        if self._backend._explanation_mus is not None:
+            prg += "_clinguin_explanation. "
+            for a in self._backend._explanation_mus.assumptions:
+                prg += f"_clinguin_explanation({a.symbol!s}). "
+        return prg + "\n"
+
     @staticmethod
     def tag(symbols: list[Symbol], tag_name: str):
         """
@@ -453,17 +480,21 @@ class DomainState:
         return tagged
 
     @staticmethod
-    def solve(ctl: Control, assumptions: list[Union[tuple[Symbol, bool], int]], on_model=lambda m: None):
+    def solve(
+        ctl: Control,
+        assumptions: list[Union[tuple[Symbol, bool], int]],
+        on_model=lambda m: None,
+        include_all_atoms=True,
+    ):
         """
         Adds information about the browsing to the domain state.
 
-        Includes predicate  _clinguin_unsat/0
         """
         with ctl.solve(assumptions=assumptions, yield_=True) as result:
             model_symbols = None
             for m in result:
                 on_model(m)
-                model_symbols = m.symbols(shown=True, atoms=True, theory=True)
+                model_symbols = m.symbols(shown=True, atoms=include_all_atoms, theory=True)
             if model_symbols is None:
                 return None, result.core()
         return model_symbols, None

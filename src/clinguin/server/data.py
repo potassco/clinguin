@@ -134,6 +134,7 @@ class BackendArgs:
     clingo_ctl_arg: list[str] = field(default_factory=list)
     default_opt_mode: str = "ignore"
     opt_timeout: Optional[int] = None
+    explicit_show: bool = False
 
     def __post_init__(self):
         """Validates that file paths exist and are actual files."""
@@ -210,6 +211,14 @@ class BackendArgs:
             help="Optional timeout for optimization.",
             default=defaults.opt_timeout,
             metavar="",
+        )
+
+        parser.add_argument(
+            "--explicit-show",
+            help="""If set, the UI encoding will only consider atoms that are shown in the domain encoding.
+            Otherwise, all atoms are considered. While this option can improve performance,
+            the user must make sure any predicate used in the UI is shown in the domain encoding.""",
+            action="store_true",
         )
 
 

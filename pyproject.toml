@@ -21,6 +21,7 @@ dependencies = [
     "clorm",
     "networkx",
     "pytailwindcss",
+    "clingexplaid",
 ]
 
 

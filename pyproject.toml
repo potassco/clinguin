@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "clinguin"
 authors = [{ name = "Susana Hahn", email = "hahnmartinlu@uni-potsdam.de" }]
-description = "A template project."
+description = "ASP based interactivity and User Interface design"
 requires-python = ">=3.9"
 license = { file = "LICENSE" }
 dynamic = ["version"]

@@ -1092,6 +1092,9 @@ class ClingoBackend:
         """
         Provides an explanation for the current state of the program.
 
+        Notice that facts added as rules will NOT be considered as assumptions even if they match the assumption signatures.
+        Use the add_atom method to add facts that should be considered as assumptions in the explanation process.
+
         Arguments:
 
             assumption_signatures (Sequence[Tuple[str, int]], optional): A sequence of predicate signatures to filter assumptions.
@@ -1102,9 +1105,12 @@ class ClingoBackend:
             UnsatisfiableSubset: The minimal unsatisfiable subset of assumptions, if any.
         """
         current_control = self._ctl
+        current_grounded_programs = self._grounded_programs.copy()
         assumptions = self._assumption_list
         if assumption_signatures is not None:
+            log.debug("Filtering assumptions for explanation with signatures: %s", assumption_signatures)
             self._create_ctl()
+            self._grounded_programs = set()
             filters = {FilterSignature(s, a) for s, a in assumption_signatures}
             # pylint: disable=attribute-defined-outside-init
             self._assumption_transformer = AssumptionPreprocessor(
@@ -1113,7 +1119,7 @@ class ClingoBackend:
             )
             self._load_and_add()
             self._ground()
-            assumptions += list(self._assumption_transformer.assumptions)
+            assumptions = assumptions.union(list(self._assumption_transformer.assumptions))
 
         sc = SubsetComputer(self._ctl, assumptions)
 
@@ -1122,6 +1128,7 @@ class ClingoBackend:
 
         result = self._ctl.solve(assumptions=assumptions, on_core=set_explanation_core)
         if not result.unsatisfiable:
-            raise RuntimeError("Program should be unsatisfiable for this explanation feature to work.")
+            raise RuntimeError("Program should be unsatisfiable for this explanation technique.")
 
         self._ctl = current_control
+        self._grounded_programs = current_grounded_programs

@@ -348,6 +348,23 @@ def test_explanation():
     assert "_all(object(e))" not in ds["_ds_cautious"]
 
 
+def test_explanation_signature():
+    args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])
+    backend = ClingoBackend(args)
+
+    # Initially, there should be no explanation
+    backend.add_rule("object(e).", False)
+    backend.add_atom("active")  # Add rule does not work since it is added with an external in the body
+    backend.add_rule(":-object(e), active.", False)
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_unsat" in ds["_ds_unsat"]
+
+    backend.explain([("active", 0)])
+    ds = backend._ds_constructor.get_domain_state_dict()
+    assert "_clinguin_explanation" in ds["_ds_explanation"]
+    assert "_clinguin_explanation(active)" in ds["_ds_explanation"]
+
+
 def test_basic_interaction_externals():
     """Test interaction with external atoms."""
     args = BackendArgs(domain_files=["tests/data/encoding.lp"], ui_files=["tests/data/ui.lp"])

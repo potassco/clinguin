@@ -101,14 +101,12 @@ def test_activate_invalid_file():
 def test_upload_and_activate_from_request():
     backend = ClingoBackend(BackendArgs(domain_files=["tests/data/encoding.lp"]))
 
-    backend._set_request_payload(OperationRequest(operation="upload_files", client_version=0, files={"up.lp": "up."}))
+    backend._prepare_request(OperationRequest(operation="upload_files", client_version=0, files={"up.lp": "up."}))
     backend.upload_files()
     assert backend._files["up.lp"].uploaded
     assert not backend._files["up.lp"].active
 
-    backend._set_request_payload(
-        OperationRequest(operation="activate_file", client_version=0, files={"new.lp": "new."})
-    )
+    backend._prepare_request(OperationRequest(operation="activate_file", client_version=0, files={"new.lp": "new."}))
     backend.activate_file("new.lp")
     assert backend._files["new.lp"].active
 

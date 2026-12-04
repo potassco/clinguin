@@ -4,19 +4,20 @@
 
 
 import asyncio
+import logging
 import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import clinguin.cli as cli
-from fastapi import WebSocket
-from fastapi.testclient import TestClient
-import logging
 import pytest
 import uvicorn
 import websockets
+from fastapi import WebSocket
+from fastapi.testclient import TestClient
 from websockets.exceptions import ConnectionClosedOK
 from websockets.frames import Close
+
+from clinguin import cli
 from clinguin.client.client import Client
 
 
@@ -241,6 +242,7 @@ def test_cli_passes_server_url(monkeypatch):
                 theme=None,
                 assets=None,
                 log=logging.INFO,
+                include_ds_in_response=True,
             )
         ),
     )
@@ -308,6 +310,7 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
                 log=logging.INFO,
                 dev=False,
                 inspect=False,
+                include_ds_in_response=True,
             )
         ),
     )

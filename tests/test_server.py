@@ -64,6 +64,7 @@ def start_server():  # nocoverage
             port=8000,
             host="127.0.0.1",
             log_level=logging.INFO,
+            include_ds_in_response=True,
         )
         server.run()
     finally:

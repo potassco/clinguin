@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from clinguin.server.backends import ClingoBackend
 from clinguin.server.data import OperationRequest
+from clinguin.server.json_encoder import JsonEncoder
 
 from ..utils.logging import colored, configure_logging
 from .css import STATIC_DIR, generate_tailwind_css, remove_generated_css
@@ -46,6 +47,7 @@ class Server:
         dev: bool = False,
         inspect: bool = False,
         log_level: int | None = None,
+        include_ds_in_response: bool = False,
     ):
         """Initialize the server with the given port and host.
         Args:
@@ -65,6 +67,7 @@ class Server:
         self.multi = multi
         self.dev = dev
         self.inspect = inspect
+        self.include_ds_in_response = include_ds_in_response
         self.css_version = 0
         self.app = FastAPI()
         self.app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -153,6 +156,10 @@ class Server:
 
         try:
             json = backend.get()
+            ds = None
+            if self.include_ds_in_response:
+                ds = backend._ds_constructor.get_domain_state_dict()
+            json = JsonEncoder.encode(backend._ui_state, ds)
             self.last_response = json
             response.update(json)
             # log.debug("Response: %s", response)

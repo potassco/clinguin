@@ -43,6 +43,7 @@ def main() -> None:
             multi=args.multi,
             dev=args.dev,
             inspect=args.inspect,
+            include_ds_in_response=args.include_ds_in_response,
         )
         server.run()
     elif args.command == "client":
@@ -65,6 +66,7 @@ def main() -> None:
             multi=args.multi,
             dev=args.dev,
             inspect=args.inspect,
+            include_ds_in_response=args.include_ds_in_response,
         )
         client = Client(
             port=args.client_port,

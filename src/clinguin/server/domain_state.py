@@ -438,7 +438,7 @@ class DomainState:
         """
         prg = "#defined _clinguin_const/2. "
         for k, v in self._backend._constants.items():
-            prg += f"_clinguin_const({k},{v})."
+            prg += f'_clinguin_const("{k}",{v}).'
         return prg + "\n"
 
     @property

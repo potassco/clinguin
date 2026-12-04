@@ -28,7 +28,6 @@ from clinguin.server.data import (
     OperationRequest,
 )
 from clinguin.server.domain_state import DomainState
-from clinguin.server.json_encoder import JsonEncoder
 from clinguin.server.ui import UIState
 from clinguin.utils.logging import domctl_log
 
@@ -637,7 +636,6 @@ class ClingoBackend:
         This method will be automatically called after executing all the operations.
         """
         self._update_ui_state()
-        return JsonEncoder.encode(self._ui_state, self._ds_constructor.get_domain_state_dict())
 
     def update(self):
         """
@@ -675,14 +673,19 @@ class ClingoBackend:
         self._ground()
 
     # ------------- Browsing
-    def next_solution(self, opt_mode="ignore"):
+    def next_solution(self, opt_mode="ignore", opt_timeout=None):
         """
         Obtains the next solution. If a no browsing has been started yet, then it calls solve,
         otherwise it iterates the models in the last call. To keep the atoms shown in the solution, use :func:`~select`.
 
         Arguments:
-            opt_mode: The clingo optimization mode, bu default is 'ignore', to browse only optimal models use 'optN'
+                opt_mode: The clingo optimization mode, bu default is 'ignore', to browse only optimal models use 'optN'
+                opt_timeout: The timeout in seconds to find an optimal solution. If not provided, the default timeout
+                        provided in the command line is used. If no timeout is provided, it will wait until an optimal
+                        solution is found. Otherwise, if the timeout is reached, it will return the current solution
+                        without proving optimality.
         """
+        opt_timeout = int(opt_timeout) if opt_timeout is not None else None
         if self._ctl.configuration.solve.opt_mode != opt_mode:
             log.debug("Ended browsing since opt mode changed")
             self._outdate()
@@ -715,7 +718,8 @@ class ClingoBackend:
                     self._add_message(message)
 
                     break
-                if self._args.opt_timeout is not None and time.time() - start > self._args.opt_timeout:
+                timeout = opt_timeout if opt_timeout is not None else self._opt_timeout
+                if timeout is not None and time.time() - start > timeout:
                     log.warning(
                         "Timeout for finding optimal model was reached. Returning model without proving optimality."
                     )

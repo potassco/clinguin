@@ -3,7 +3,7 @@ Module which contains the JsonEncoder
 """
 
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import networkx as nx
 from pydantic import BaseModel
@@ -52,7 +52,7 @@ class JsonEncoder:
     """
 
     @classmethod
-    def encode(cls, ui_state, ds_dict: Dict[str, Any]) -> Dict[str, Any]:
+    def encode(cls, ui_state, ds_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
         Converts UIState and domain state dictionary to JSON.
 
@@ -74,6 +74,8 @@ class JsonEncoder:
         # support Clinguin can still be installed with Pydantic 1, so keep the
         # encoder usable in both environments.
         root_dict = root.model_dump() if hasattr(root, "model_dump") else root.dict()
+        if not ds_dict:
+            return {"ui": root_dict}
         return {"ui": root_dict, "ds": ds_dict}
 
     @classmethod

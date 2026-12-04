@@ -45,6 +45,13 @@ ds_state_input_elem(externals,_clinguin_external(P,V)):- _clinguin_external(P,V)
 ds_state_input(atoms,"Added Atoms","Atoms added through backend operations").
 ds_state_input_elem(atoms,_clinguin_atom(P)):- _clinguin_atom(P).
 
+ds_state_input(rules,"Added rules","Rules added interactively and if they are active or inactive").
+ds_state_input_elem(rules,_clinguin_rule(R,V)):- _clinguin_rule(R,V).
+
+ds_state_input(explanation,"Explanations","Explanation using Unsat Core Minimization for assumed atoms and given signature").
+ds_state_input_elem(explanation,_clinguin_explanation(P)):- _clinguin_explanation(P).
+ds_state_input_elem(explanation,_clinguin_explanation):- _clinguin_explanation.
+
 ds_state_input(messages,"Messages","Backend messages with ID, type, title, and content").
 ds_state_input_elem(messages,_clinguin_message(I,T,H,C)):- _clinguin_message(I,T,H,C).
 
@@ -158,122 +165,3 @@ attr(dev_drawer, direction, right).
                     attr(dev_state_empty(S), class,
                         ("text-xs"; "text-muted-foreground"; "italic")) :-
                         ds_state_input(S,_,_), not ds_state_input_elem(S,_).
-
-
-dev_owned(dev_drawer).
-dev_owned(ID) :- elem(ID,_,P), dev_owned(P).
-dev_inspect(ID,T,P) :- elem(ID,T,P), not dev_owned(ID).
-% dev_inspect_level(root,0).
-% dev_inspect_level(P,L+1) :- dev_inspect_level(P,L), dev_inspect(ID,_,P).
-
-dev_attr(ID, class,
-    ("transition-shadow"; "duration-150"; "hover:ring-2";
-     "hover:ring-inset"; "hover:ring-indigo-500/70"; "hover:shadow-md";
-     "hover:shadow-indigo-500/20"; "dark:hover:ring-indigo-400/70";
-     "dark:hover:shadow-indigo-400/20")) :- dev_inspect(ID,_,_).
-
-% Keep inspector facts separate so its own cards and events are not inspected.
-dev_elem(dev_inspector_provider, sidebar(provider), ui_app).
-dev_attr(dev_inspector_provider, class,
-    ("pointer-events-none"; "fixed"; "right-4"; "top-20"; "z-[60]";
-     "min-h-0"; "w-[28rem]"; "max-w-[calc(100vw-2rem)]")).
-dev_elem(dev_inspector_sidebar, sidebar, dev_inspector_provider).
-dev_attr(dev_inspector_sidebar, side, right).
-dev_attr(dev_inspector_sidebar, collapsible, none).
-dev_attr(dev_inspector_sidebar, class, ("h-auto"; "w-full"; "bg-transparent")).
-dev_elem(dev_inspector, sidebar(content), dev_inspector_sidebar).
-dev_attr(dev_inspector, class, ("max-h-[80vh]"; "flex-none"; "gap-1"; "overflow-y-auto")).
-dev_attr(dev_inspector, "aria-label", "Hovered element inspector").
-
-dev_elem(dev_info(ID), section, dev_inspector) :- dev_inspect(ID,_,_).
-dev_attr(dev_info(ID), style, "display: none;") :- dev_inspect(ID,_,_).
-dev_attr(dev_info(ID), class,
-    ("shrink-0"; "rounded-xl"; "border"; "border-indigo-500/40";
-     "bg-card/95"; "text-card-foreground"; "shadow-lg"; "backdrop-blur";
-     "p-1.5"; "space-y-0.5")) :- dev_inspect(ID,_,_).
-% dev_attr(dev_info(ID), "margin-left", @concat(L,"rem")):-dev_inspect_level(ID,L).
-% dev_attr(dev_info(ID), order, L):-dev_inspect_level(ID,L).
-dev_when(ID, mouseenter, update, (dev_info(ID),style,"display: block;")) :-
-    dev_inspect(ID,_,_).
-dev_when(ID, mouseleave, update, (dev_info(ID),style,"display: none;")) :-
-    dev_inspect(ID,_,_).
-
-dev_elem(dev_info_title(ID), h3, dev_info(ID)) :- dev_inspect(ID,_,_).
-dev_attr(dev_info_title(ID), content, ID) :- dev_inspect(ID,_,_).
-dev_attr(dev_info_title(ID), class,
-    ("font-mono"; "text-xs"; "font-semibold"; "break-all"; "text-indigo-500")) :-
-    dev_inspect(ID,_,_).
-dev_attr(dev_info_title(ID), order, 1) :- dev_inspect(ID,_,_).
-
-dev_elem(dev_info_body(ID), div, dev_info(ID)) :- dev_inspect(ID,_,_).
-dev_attr(dev_info_body(ID), class,
-    ("flex"; "flex-col"; "gap-0"; "font-mono"; "text-xs"; "leading-tight")) :-
-    dev_inspect(ID,_,_).
-dev_attr(dev_info_body(ID), order, 2) :- dev_inspect(ID,_,_).
-
-dev_line(ID,metadata,1,@concat("parent: ",P," | type: ",T)) :-
-    dev_inspect(ID,T,P).
-dev_line(ID,attribute(K,V),2,@concat(K," = ",V)) :-
-    dev_inspect(ID,_,_), attr(ID,K,V).
-dev_line(ID,action(E,A,O),3,@concat(E," -> ",A," -> ",O)) :-
-    dev_inspect(ID,_,_), when(ID,E,A,O).
-
-dev_elem(dev_info_line(ID,L), code, dev_info_body(ID)) :- dev_line(ID,L,_,_).
-dev_attr(dev_info_line(ID,L), content, Text) :- dev_line(ID,L,_,Text).
-dev_attr(dev_info_line(ID,L), order, N) :- dev_line(ID,L,N,_).
-dev_attr(dev_info_line(ID,L), class, "break-all whitespace-pre-wrap") :-
-    dev_line(ID,L,_,_).
-dev_attr(dev_info_line(ID,metadata), class, "text-muted-foreground") :-
-    dev_inspect(ID,_,_).
-
-#show elem(ID,T,P):dev_elem(ID,T,P).
-#show attr(ID,K,V):dev_attr(ID,K,V).
-#show when(ID,E,A,O):dev_when(ID,E,A,O).
-
-% <Card.Root class="w-full max-w-sm">
-% 	<Card.Header>
-% 		<Card.Title>Login to your account</Card.Title>
-% 		<Card.Description>Enter your email below to login to your account</Card.Description>
-% 		<Card.Action>
-% 			<Button variant="link">Sign Up</Button>
-% 		</Card.Action>
-% 	</Card.Header>
-% 	<Card.Content>
-% 		<form>
-% 			<div class="flex flex-col gap-6">
-% 				<div class="grid gap-2">
-% 					<Label for="email">Email</Label>
-% 					<Input id="email" type="email" placeholder="m@example.com" required />
-% 				</div>
-% 				<div class="grid gap-2">
-% 					<div class="flex items-center">
-% 						<Label for="password">Password</Label>
-% 						<a href="##" class="ml-auto inline-block text-sm underline-offset-4 hover:underline">
-% 							Forgot your password?
-% 						</a>
-% 					</div>
-% 					<Input id="password" type="password" required />
-% 				</div>
-% 			</div>
-% 		</form>
-% 	</Card.Content>
-% 	<Card.Footer class="flex-col gap-2">
-% 		<Button type="submit" class="w-full">Login</Button>
-% 		<Button variant="outline" class="w-full">Login with Google</Button>
-% 	</Card.Footer>
-% </Card.Root>
-% <Drawer.Root direction="left">
-% 	<Drawer.Trigger class={buttonVariants({ variant: "secondary" })}>Open Left Drawer</Drawer.Trigger>
-% 	<Drawer.Content>
-% 		<Drawer.Header>
-% 			<Drawer.Title>Move Goal</Drawer.Title>
-% 			<Drawer.Description>Set your daily activity goal.</Drawer.Description>
-% 		</Drawer.Header>
-% 		<div class="flex-1 p-4">
-% 			<div class="size-full rounded-2xl bg-muted"></div>
-% 		</div>
-% 		<Drawer.Footer>
-% 			<Drawer.Close class={buttonVariants()}>Close</Drawer.Close>
-% 		</Drawer.Footer>
-% 	</Drawer.Content>
-% </Drawer.Root>

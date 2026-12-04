@@ -32,7 +32,7 @@
 % ---------------------------------------------------
 
 % ### Dev Tools
-%#include "ui-dev.lp".
+#include "ui-dev.lp".
 
 % ============================================================================
 % FIXED STRUCTURE
@@ -247,25 +247,3 @@ attr(logo, class, ("h-8"; "w-auto")).
 attr(logo, loading, "lazy").
 attr(logo, decoding, "async").
 
-
-
-	% <Table.Root>
-	% <Table.Caption>A list of your recent invoices.</Table.Caption>
-	% <Table.Header>
-	% 	<Table.Row>
-	% 		<Table.Head class="w-[100px]">Invoice</Table.Head>
-	% 		<Table.Head>Status</Table.Head>
-	% 		<Table.Head>Method</Table.Head>
-	% 		<Table.Head class="text-end">Amount</Table.Head>
-	% 	</Table.Row>
-	% </Table.Header>
-	% <Table.Body>
-	% 	{#each invoices as invoice (invoice)}
-	% 		<Table.Row>
-	% 			<Table.Cell class="font-medium">{invoice.invoice}</Table.Cell>
-	% 			<Table.Cell>{invoice.paymentStatus}</Table.Cell>
-	% 			<Table.Cell>{invoice.paymentMethod}</Table.Cell>
-	% 			<Table.Cell class="text-end">{invoice.totalAmount}</Table.Cell>
-	% 		</Table.Row>
-	% 	{/each}
-	% </Table.Body>

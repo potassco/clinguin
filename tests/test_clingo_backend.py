@@ -359,7 +359,7 @@ def test_explanation_signature():
     ds = backend._ds_constructor.get_domain_state_dict()
     assert "_clinguin_unsat" in ds["_ds_unsat"]
 
-    backend.explain([("active", 0)])
+    backend._explain([("active", 0)])
     ds = backend._ds_constructor.get_domain_state_dict()
     assert "_clinguin_explanation" in ds["_ds_explanation"]
     assert "_clinguin_explanation(active)" in ds["_ds_explanation"]

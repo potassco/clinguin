@@ -16,7 +16,7 @@ from clingexplaid.preprocessors import (
 )
 from clingexplaid.unsat import SubsetComputer
 from clingexplaid.unsat.sets import Subset
-from clingo import Control, Symbol, parse_term
+from clingo import Control, Symbol, SymbolType, parse_term
 from clingo.script import enable_python
 
 from clinguin.server.data import (
@@ -559,6 +559,52 @@ class ClingoBackend:
         self._set_external(external_symbol, ExternalType.True_)
         dynamic_rule.is_active = True
 
+    def _explain(self, assumption_signatures: Sequence[Tuple[str, int]] = None):
+        """
+        Provides an explanation for the current state of the program.
+
+        Notice that facts added as rules will NOT be considered as assumptions even if they match the assumption signatures.
+        Use the add_atom method to add facts that should be considered as assumptions in the explanation process.
+
+        Arguments:
+
+            assumption_signatures (Sequence[Tuple[str, int]], optional): A sequence of predicate signatures to filter assumptions.
+                Each signature is a tuple of predicate name and arity. If None, no filtering is applied and only assumptions added by the user are considered.
+
+        Returns:
+
+            UnsatisfiableSubset: The minimal unsatisfiable subset of assumptions, if any.
+        """
+        current_control = self._ctl
+        current_grounded_programs = self._grounded_programs.copy()
+        assumptions = self._assumption_list
+        if assumption_signatures is not None:
+            log.debug("Filtering assumptions for explanation with signatures: %s", assumption_signatures)
+            self._create_ctl()
+            self._grounded_programs = set()
+            filters = {FilterSignature(s, a) for s, a in assumption_signatures}
+            # pylint: disable=attribute-defined-outside-init
+            self._assumption_transformer = AssumptionPreprocessor(
+                control=self._ctl,
+                filters=filters,
+            )
+            self._load_and_add()
+            self._ground()
+            assumptions = assumptions.union(list(self._assumption_transformer.assumptions))
+
+        sc = SubsetComputer(self._ctl, assumptions)
+
+        def set_explanation_core(core) -> None:
+            self._explanation_mus = sc.mus(core)
+
+        result = self._ctl.solve(assumptions=assumptions, on_core=set_explanation_core)
+        if not result.unsatisfiable:
+            raise RuntimeError("Program should be unsatisfiable for this explanation technique.")
+
+        self._ctl = current_control
+        self._grounded_programs = current_grounded_programs
+        return self._explanation_mus
+
     # ---------------------------------------------
     # Solving
     # ---------------------------------------------
@@ -1088,7 +1134,7 @@ class ClingoBackend:
         self._activate_rule(self._rules[rule])
         self._outdate()
 
-    def explain(self, assumption_signatures: Sequence[Tuple[str, int]] = None):
+    def explain(self, assumption_signatures: str = None):
         """
         Provides an explanation for the current state of the program.
 
@@ -1104,31 +1150,21 @@ class ClingoBackend:
 
             UnsatisfiableSubset: The minimal unsatisfiable subset of assumptions, if any.
         """
-        current_control = self._ctl
-        current_grounded_programs = self._grounded_programs.copy()
-        assumptions = self._assumption_list
-        if assumption_signatures is not None:
-            log.debug("Filtering assumptions for explanation with signatures: %s", assumption_signatures)
-            self._create_ctl()
-            self._grounded_programs = set()
-            filters = {FilterSignature(s, a) for s, a in assumption_signatures}
-            # pylint: disable=attribute-defined-outside-init
-            self._assumption_transformer = AssumptionPreprocessor(
-                control=self._ctl,
-                filters=filters,
+        if assumption_signatures is None:
+            self._explain()
+            return
+        signatures = parse_term(assumption_signatures)
+        if signatures.type != SymbolType.Function:
+            raise ValueError("Assumption signatures should be a function, like: ((initial,2),(sudoku,3))")
+        if signatures.name != "":
+            raise ValueError(
+                "Assumption signatures should be a function with an empty name like: ((initial,2),(sudoku,3))"
             )
-            self._load_and_add()
-            self._ground()
-            assumptions = assumptions.union(list(self._assumption_transformer.assumptions))
-
-        sc = SubsetComputer(self._ctl, assumptions)
-
-        def set_explanation_core(core) -> None:
-            self._explanation_mus = sc.mus(core)
-
-        result = self._ctl.solve(assumptions=assumptions, on_core=set_explanation_core)
-        if not result.unsatisfiable:
-            raise RuntimeError("Program should be unsatisfiable for this explanation technique.")
-
-        self._ctl = current_control
-        self._grounded_programs = current_grounded_programs
+        try:
+            parsed_signatures = [(arg.arguments[0].name, arg.arguments[1].number) for arg in signatures.arguments]
+            self._explain(parsed_signatures)
+        except Exception as e:
+            raise ValueError(
+                "Invalid assumption signatures format expected a tuple of tuples ((name, arity), ...), where name is a constant and arity an integer "
+                + str(assumption_signatures)
+            ) from e

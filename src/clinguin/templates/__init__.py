@@ -3,7 +3,7 @@
 from importlib import resources
 from pathlib import Path
 
-TEMPLATE_FILES = ("ui.lp", "ui-menu-bar.lp", "ui-messages.lp", "ui-messages-toast.lp")
+TEMPLATE_FILES = ("ui.lp", "ui-menu-bar.lp", "ui-messages.lp", "ui-dev.lp")
 
 
 def create_quick_start(destination: Path, force: bool = False) -> None:

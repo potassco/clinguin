@@ -6,9 +6,9 @@ import sys
 import time
 import traceback
 import uuid
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Sequence
 from types import SimpleNamespace
-from typing import Any, Callable
+from typing import Any, Callable, Union
 
 import uvicorn
 from clingo import Function, SymbolType, parse_term
@@ -191,7 +191,7 @@ class Server:
 
             log.info(
                 colored(
-                    f"=>=> OPERATION: {request_body.operation} ",
+                    f"=>=> REQUEST OPERATION: {request_body.operation} ",
                     "green",
                 )
             )
@@ -199,7 +199,7 @@ class Server:
 
             backend._prepare_request(request_body)
             operation_result = self._execute_backend_operation(backend, request_body.operation)
-
+            print(f"Operation result: {operation_result}")
             self.version += 1
             await self.notify_clients(exclude_session_id=session)
 
@@ -229,24 +229,53 @@ class Server:
             return symbol.number
         return str(symbol)
 
-    def _execute_backend_operation(self, backend: ClingoBackend, operation: str):
+    def _execute_backend_operation(self, backend: ClingoBackend, operation: Union[str, Sequence[str]]):
         """
         Parse an operation string and call the corresponding backend method.
         """
-        term = parse_term(operation)
-        term = self._resolve_context_value(term, backend._context)
-        method_name = term.name
-        args = [self._symbol_to_python(arg) for arg in term.arguments]
+        # if isinstance(operation, str):
+        # operation = [operation]
+        log.info(f"Executing backend operation: {operation}")
+        try:
+            term = parse_term(operation)
+        except Exception as exc:
+            msg = f"Could not parse operation '{operation}' into an atom."
+            log.error(msg)
+            raise exc
+        if term.type != SymbolType.Function:
+            raise Exception(f"Operation {term} should be a function but it is {term.type}")
 
-        method = getattr(backend, method_name, None)
-        if method is None or not callable(method):
-            log.error(f"Unknown operation: {method_name}")
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown operation: {method_name}",
+        if term.name == "":
+            log.debug("Multiple operation detected")
+            operations = term.arguments
+        else:
+            operations = [term]
+
+        for o in operations:
+            term = self._resolve_context_value(o, backend._context)
+            method_name = term.name
+            args = [self._symbol_to_python(arg) for arg in term.arguments]
+            log.info(
+                colored(
+                    f"=> Running backed method: {method_name}({', '.join(map(str, args))})",
+                    "green",
+                )
             )
-
-        return method(*args)
+            method = getattr(backend, method_name, None)
+            if method is None or not callable(method):
+                log.error(f"Unknown operation: {method_name}")
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Unknown operation: {method_name}",
+                )
+            try:
+                method(*args)
+            except Exception as exc:
+                log.exception("Error executing operation %s", method_name)
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Error executing operation {method_name}: {exc}",
+                ) from exc
 
     def _resolve_context_value(self, symbol, context):
         if symbol.type != SymbolType.Function:

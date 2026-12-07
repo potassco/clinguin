@@ -38,8 +38,8 @@ def main() -> None:
         server = Server(
             backend_class=args.backend_class,
             backend_args=args_cls.from_args(args),
-            port=args.port,
-            host=args.host,
+            port=args.server_port,
+            host=args.server_host,
             multi=args.multi,
             dev=args.dev,
             inspect=args.inspect,
@@ -48,12 +48,13 @@ def main() -> None:
         server.run()
     elif args.command == "client":
         client = Client(
-            port=args.port,
-            host=args.host,
+            port=args.client_port,
+            host=args.client_host,
             server_url=args.server_url,
             build=args.build,
             theme=args.theme,
             assets=args.assets,
+            open=args.open,
         )
         client.run()
     elif args.command == "share":
@@ -75,11 +76,14 @@ def main() -> None:
             build=args.build,
             theme=args.theme,
             assets=args.assets,
+            open=args.open,
         )
 
         server_thread = threading.Thread(target=server.run, name="clinguin-server", daemon=True)
         server_thread.start()
 
-        print(f"Share URL: http://localhost:{args.client_port}")
+        print("-----------------------------------------------")
+        print(f"Running URL: http://localhost:{args.client_port}")
         print(f"To expose it with ngrok: ngrok http {args.client_port}")
+        print("-----------------------------------------------")
         client.run()

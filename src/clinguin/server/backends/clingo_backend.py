@@ -577,7 +577,7 @@ class ClingoBackend:
         """
         current_control = self._ctl
         current_grounded_programs = self._grounded_programs.copy()
-        assumptions = self._assumption_list
+        assumptions = set(self._assumption_list.copy())
         if assumption_signatures is not None:
             log.debug("Filtering assumptions for explanation with signatures: %s", assumption_signatures)
             self._create_ctl()
@@ -590,7 +590,7 @@ class ClingoBackend:
             )
             self._load_and_add()
             self._ground()
-            assumptions = assumptions.union(list(self._assumption_transformer.assumptions))
+            assumptions = set(assumptions).union(list(self._assumption_transformer.assumptions))
 
         sc = SubsetComputer(self._ctl, assumptions)
 

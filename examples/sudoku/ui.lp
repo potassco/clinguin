@@ -27,8 +27,8 @@
 % ### Messages
 % Handles clinguin messages by showing alerts to the user
 #include "ui-messages.lp".
-% #include "ui-messages.lp".   % alternative: messages as toasts
 
+	ignore_message_id(unsat).
 	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution).
 	% ignore_message_type(info;error;warning;success).
 % ---------------------------------------------------
@@ -81,9 +81,6 @@ shown_value(X,Y,V) :- sudoku(X,Y,V), _clinguin_browsing.
 
 forced_value(X,Y,V) :- _all(sudoku(X,Y,V)), not initial(X,Y,V), not _clinguin_assume(sudoku(X,Y,V),true).
 
-block_start(1;4;7).
-block_end(3;6;9).
-
 elem(page, div, ui_content).
 attr(page, class, ("min-h-screen";"flex";"justify-center";"bg-background";"text-foreground";"p-6")).
 
@@ -128,6 +125,7 @@ attr(clear_button, variant, "outline").
 attr(clear_button, size, "sm").
 attr(clear_button, class, ("hover:text-destructive")).
 attr(clear_button, order, 3).
+
 when(clear_button, click, call, clear_assumptions).
 
 elem(clear_icon, icon, clear_button).
@@ -163,20 +161,15 @@ attr(cell_trigger(X,Y), class, ("size-10";"sm:size-12";"flex";"items-center";"ju
 attr(cell_trigger(X,Y), class, ("border-foreground/30")) :- pos(X,Y), not _clinguin_explanation(sudoku(X,Y,_)).
 
 attr(cell_trigger(X,Y), style, "filter: drop-shadow(0 0 2px #e6000b80)") :- _clinguin_explanation(sudoku(X,Y,_)).
+attr(cell_trigger(X,Y), style, "filter: drop-shadow(0 0 2px #e6000b80)") :- _clinguin_explanation(initial(X,Y,_)).
 
 attr(cell_trigger(X,Y), class, "bg-muted/25") :- subgrid(X,Y,S), S\2 == 0.
 attr(cell_trigger(X,Y), class, "bg-primary/25") :- subgrid(X,Y,S), S\2 != 0.
 
-% attr(cell_trigger(X,Y), class, "border-l-2") :- pos(X,Y), block_start(X).
-% attr(cell_trigger(X,Y), class, "border-r-2") :- pos(X,Y), block_end(X).
-% attr(cell_trigger(X,Y), class, "border-t-2") :- pos(X,Y), block_start(Y).
-% attr(cell_trigger(X,Y), class, "border-b-2") :- pos(X,Y), block_end(Y).
-
 attr(cell_trigger(X,Y), disabled, true) :- initial(X,Y,V).
 attr(cell_trigger(X,Y), class, ("font-bold";"text-foreground")) :- initial(X,Y,V).
 
-attr(cell_trigger(X,Y), disabled, true) :- forced_value(X,Y,V).
-attr(cell_trigger(X,Y), class, "text-muted-foreground") :- forced_value(X,Y,V).
+attr(cell_trigger(X,Y), class, "text-muted-foreground/20") :- forced_value(X,Y,V).
 
 attr(cell_trigger(X,Y), class, ("font-semibold";"text-blue-600")) :- _clinguin_assume(sudoku(X,Y,V),true), not initial(X,Y,V), not _clinguin_explanation(sudoku(X,Y,V)).
 attr(cell_trigger(X,Y), class, ("font-semibold";"text-destructive")) :- _clinguin_assume(sudoku(X,Y,V),true), not initial(X,Y,V), _clinguin_explanation(sudoku(X,Y,V)).
@@ -185,16 +178,6 @@ elem(cell_text(X,Y), span, cell_trigger(X,Y)) :- shown_value(X,Y,V).
 attr(cell_text(X,Y), text, V) :- shown_value(X,Y,V).
 attr(cell_text(X,Y), order, 1) :- shown_value(X,Y,V).
 
-editable_cell(X,Y) :- pos(X,Y), not initial(X,Y,_), not forced_value(X,Y,_).
-
-
-elem(cell_chevron(X,Y), icon, cell_trigger(X,Y)) :- editable_cell(X,Y).
-attr(cell_chevron(X,Y), icon, "ChevronDown") :- editable_cell(X,Y).
-attr(cell_chevron(X,Y), icon_size, "size-3") :- editable_cell(X,Y).
-attr(cell_chevron(X,Y), order, 2) :- editable_cell(X,Y).
-attr(cell_chevron(X,Y), class, "text-muted-foreground") :- editable_cell(X,Y).
-attr(cell_trigger(X,Y), class, "cursor-pointer") :- editable_cell(X,Y).
-
 elem(cell_content(X,Y), dropdown_menu(content), cell(X,Y)) :- pos(X,Y).
 attr(cell_content(X,Y), align, "center") :- pos(X,Y).
 attr(cell_content(X,Y), class, ("w-24";"min-w-24";"max-h-80")) :- pos(X,Y).
@@ -202,6 +185,7 @@ attr(cell_content(X,Y), class, ("w-24";"min-w-24";"max-h-80")) :- pos(X,Y).
 elem(clear_cell(X,Y), dropdown_menu(item), cell_content(X,Y)) :- pos(X,Y).
 attr(clear_cell(X,Y), text, "Clear") :- pos(X,Y).
 attr(clear_cell(X,Y), variant, "destructive") :- pos(X,Y).
+attr(clear_cell(X,Y), disabled, true) :- pos(X,Y), not _clinguin_assume(sudoku(X,Y,_),_).
 attr(clear_cell(X,Y), order, 1) :- pos(X,Y).
 when(clear_cell(X,Y), click, call, remove_assumption_signature(sudoku(X,Y,any))) :- pos(X,Y).
 

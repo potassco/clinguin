@@ -113,6 +113,59 @@ def get_parser() -> ArgumentParser:
 # ----------------- Client -----------------
 
 
+def add_client_args(parser: ArgumentParser) -> None:
+    group = parser.add_argument_group("Client", description="Options for configuring the Clinguin client.")
+    group.add_argument(
+        "--client-port",
+        type=int,
+        default=8001,
+        metavar="",
+        help="Port to serve the client",
+    )
+
+    group.add_argument(
+        "--client-host",
+        type=str,
+        default="127.0.0.1",
+        metavar="",
+        help="Host to bind the client to. Use 0.0.0.0 for external access.",
+    )
+
+    group.add_argument(
+        "--server-url",
+        type=str,
+        default="http://127.0.0.1:8000",
+        metavar="",
+        help="Full URL of the Clinguin Server to connect to.",
+    )
+
+    group.add_argument(
+        "--build",
+        action="store_true",
+        help="Rebuild the Angular frontend before serving. Requires installing Angular CLI.",
+    )
+
+    group.add_argument(
+        "--theme",
+        type=str,
+        metavar="PATH",
+        help="Path to a custom CSS file.",
+    )
+
+    group.add_argument(
+        "--assets",
+        type=str,
+        metavar="PATH",
+        help="Path to a directory of static assets (images, fonts, icons) to serve.",
+    )
+
+    group.add_argument(
+        "--open",
+        action="store_true",
+        help="Open the client in the default web browser after starting.",
+    )
+
+
 def setup_client_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
     """
     Setup the parser for the client command.
@@ -127,49 +180,7 @@ def setup_client_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
         formatter_class=ArgumentDefaultsRichHelpFormatter,
     )
     add_logger(parser)
-    parser.add_argument(
-        "--port",
-        type=int,
-        default=8001,
-        metavar="",
-        help="Port to serve the client",
-    )
-
-    parser.add_argument(
-        "--host",
-        type=str,
-        default="127.0.0.1",
-        metavar="",
-        help="Host to bind the client to. Use 0.0.0.0 for external access.",
-    )
-
-    parser.add_argument(
-        "--server-url",
-        type=str,
-        default="http://127.0.0.1:8000",
-        metavar="",
-        help="Full URL of the Clinguin Server to connect to.",
-    )
-
-    parser.add_argument(
-        "--build",
-        action="store_true",
-        help="Rebuild the Angular frontend before serving. Requires installing Angular CLI.",
-    )
-
-    parser.add_argument(
-        "--theme",
-        type=str,
-        metavar="PATH",
-        help="Path to a custom CSS file.",
-    )
-
-    parser.add_argument(
-        "--assets",
-        type=str,
-        metavar="PATH",
-        help="Path to a directory of static assets (images, fonts, icons) to serve.",
-    )
+    add_client_args(parser)
 
 
 def setup_share_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
@@ -179,6 +190,8 @@ def setup_share_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
     This starts a local backend and a browser-facing frontend together,
     so only the client port needs to be exposed or tunneled.
     """
+    # setup_client_parser(subparsers)
+    # setup_server_parser(subparsers)
     parser: ArgumentParser = subparsers.add_parser(
         "share",
         description=ascii_art_clinguin
@@ -189,113 +202,8 @@ def setup_share_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
         formatter_class=ArgumentDefaultsRichHelpFormatter,
     )
     add_logger(parser)
-
-    directories = [get_default_backend_path()]
-    custom_backends_dir = get_custom_backends_directory()
-    if custom_backends_dir:
-        directories.append(custom_backends_dir)
-    available_backends = find_backend_classes(directories)
-
-    parser.add_argument(
-        "--multi",
-        action="store_true",
-        help="Enable multiple backend instances per client connection.",
-    )
-
-    parser.add_argument(
-        "--backend",
-        type=str,
-        metavar=f"{{{','.join(available_backends.keys())}}}",
-        help="Specify the backend class name to use.",
-        default="ClingoBackend",
-    )
-
-    parser.add_argument(
-        "--custom-classes",
-        type=str,
-        metavar="",
-        help="Path to a directory containing custom backend classes.",
-    )
-
-    parser.add_argument(
-        "--server-port",
-        type=int,
-        default=8000,
-        metavar="",
-        help="Local port for the backend server.",
-    )
-
-    parser.add_argument(
-        "--server-host",
-        type=str,
-        default="127.0.0.1",
-        metavar="",
-        help="Local host for the backend server.",
-    )
-
-    parser.add_argument(
-        "--client-port",
-        type=int,
-        default=8001,
-        metavar="",
-        help="Port to serve the browser-facing client.",
-    )
-
-    parser.add_argument(
-        "--client-host",
-        type=str,
-        default="0.0.0.0",
-        metavar="",
-        help="Host to bind the browser-facing client to.",
-    )
-
-    parser.add_argument(
-        "--build",
-        action="store_true",
-        help="Rebuild the Svelte frontend before serving.",
-    )
-
-    parser.add_argument(
-        "--theme",
-        type=str,
-        metavar="PATH",
-        help="Path to a custom CSS file.",
-    )
-
-    parser.add_argument(
-        "--assets",
-        type=str,
-        metavar="PATH",
-        help="Path to a directory of static assets (images, fonts, icons) to serve.",
-    )
-
-    parser.add_argument(
-        "--dev",
-        action="store_true",
-        help="Recompile Tailwind CSS whenever the UI is refreshed.",
-    )
-
-    parser.add_argument(
-        "--inspect",
-        action="store_true",
-        help="Enable the built-in browser UI inspector.",
-    )
-
-    parser.add_argument(
-        "--include-ds-in-response",
-        action="store_true",
-        help="Include the domain state in the server's JSON response.",
-    )
-
-    selected_backend_name = get_backend_from_sysargv()
-    backend = lazy_import_backend(selected_backend_name, available_backends)
-
-    group = parser.add_argument_group(
-        selected_backend_name, description=f"Options registered by the selected backend: '{selected_backend_name}'."
-    )
-    group.title = selected_backend_name
-    backend.args_class.register_options(group)
-    parser.set_defaults(backend_class=backend)
+    add_server_arguments(parser)
+    add_client_args(parser)
 
 
 # ----------------- Server -----------------
@@ -451,6 +359,80 @@ def setup_init_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
     )
 
 
+def add_server_arguments(parser: ArgumentParser) -> None:
+    directories = [get_default_backend_path()]
+    custom_backends_dir = get_custom_backends_directory()
+    if custom_backends_dir:
+        directories.append(custom_backends_dir)
+    available_backends = find_backend_classes(directories)
+
+    group = parser.add_argument_group("Server", description="Options for configuring the Clinguin server.")
+    group.add_argument(
+        "--multi",
+        action="store_true",
+        help="Enable multiple backend instances per client connection.",
+    )
+
+    group.add_argument(
+        "--backend",
+        type=str,
+        metavar=f"{{{','.join(available_backends.keys())}}}",
+        help="Specify the backend class name to use.",
+        default="ClingoBackend",
+    )
+
+    group.add_argument(
+        "--custom-classes",
+        type=str,
+        metavar="",
+        help="Path to a directory containing custom backend classes.",
+    )
+
+    group.add_argument(
+        "--server-port",
+        type=int,
+        default=8000,
+        metavar="",
+        help="Set the server port.",
+    )
+
+    group.add_argument(
+        "--server-host",
+        type=str,
+        default="127.0.0.1",  # Default to localhost
+        metavar="",
+        help="Specify the server host. Use 0.0.0.0 for external access.",
+    )
+
+    group.add_argument(
+        "--dev",
+        action="store_true",
+        help="Recompile Tailwind CSS whenever the UI is refreshed.",
+    )
+
+    group.add_argument(
+        "--inspect",
+        action="store_true",
+        help="Enable the built-in browser UI inspector.",
+    )
+
+    group.add_argument(
+        "--include-ds-in-response",
+        action="store_true",
+        help="Include the domain state in the server response as a dictionary.",
+    )
+
+    selected_backend_name = get_backend_from_sysargv()
+    backend = lazy_import_backend(selected_backend_name, available_backends)
+
+    backend_group = parser.add_argument_group(
+        selected_backend_name, description=f"Options registered by the selected backend: '{selected_backend_name}'."
+    )
+    backend_group.title = selected_backend_name
+    backend.args_class.register_options(backend_group)
+    parser.set_defaults(backend_class=backend)
+
+
 def setup_server_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
     """
     Setup the parser for the server command.
@@ -465,74 +447,4 @@ def setup_server_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
         formatter_class=ArgumentDefaultsRichHelpFormatter,
     )
     add_logger(parser)
-
-    directories = [get_default_backend_path()]
-    custom_backends_dir = get_custom_backends_directory()
-    if custom_backends_dir:
-        directories.append(custom_backends_dir)
-    available_backends = find_backend_classes(directories)
-
-    parser.add_argument(
-        "--multi",
-        action="store_true",
-        help="Enable multiple backend instances per client connection.",
-    )
-
-    parser.add_argument(
-        "--backend",
-        type=str,
-        metavar=f"{{{','.join(available_backends.keys())}}}",
-        help="Specify the backend class name to use.",
-        default="ClingoBackend",
-    )
-
-    parser.add_argument(
-        "--custom-classes",
-        type=str,
-        metavar="",
-        help="Path to a directory containing custom backend classes.",
-    )
-
-    parser.add_argument(
-        "--port",
-        type=int,
-        default=8000,
-        metavar="",
-        help="Set the server port.",
-    )
-
-    parser.add_argument(
-        "--host",
-        type=str,
-        default="127.0.0.1",  # Default to localhost
-        metavar="",
-        help="Specify the server host. Use 0.0.0.0 for external access.",
-    )
-
-    parser.add_argument(
-        "--dev",
-        action="store_true",
-        help="Recompile Tailwind CSS whenever the UI is refreshed.",
-    )
-
-    parser.add_argument(
-        "--inspect",
-        action="store_true",
-        help="Enable the built-in browser UI inspector.",
-    )
-
-    parser.add_argument(
-        "--include-ds-in-response",
-        action="store_true",
-        help="Include the domain state in the server response as a dictionary.",
-    )
-
-    selected_backend_name = get_backend_from_sysargv()
-    backend = lazy_import_backend(selected_backend_name, available_backends)
-
-    group = parser.add_argument_group(
-        selected_backend_name, description=f"Options registered by the selected backend: '{selected_backend_name}'."
-    )
-    group.title = selected_backend_name
-    backend.args_class.register_options(group)
-    parser.set_defaults(backend_class=backend)
+    add_server_arguments(parser)

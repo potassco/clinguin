@@ -3,8 +3,9 @@ Test the argument parser for the clinguin package.
 """
 
 import pytest
-from clinguin.utils.parser import get_parser
+
 from clinguin.utils import logging  # Import your logging module
+from clinguin.utils.parser import get_parser
 
 
 @pytest.mark.parametrize(
@@ -27,28 +28,28 @@ def test_server_default_port():
     """Ensure default port is 8000 for the server."""
     parser = get_parser()
     args = parser.parse_args(["server"])
-    assert args.port == 8000
+    assert args.server_port == 8000
 
 
 def test_client_custom_port():
     """Check if client correctly sets a custom port."""
     parser = get_parser()
-    args = parser.parse_args(["client", "--port", "9001"])
-    assert args.port == 9001
+    args = parser.parse_args(["client", "--client-port", "9001"])
+    assert args.client_port == 9001
 
 
 def test_client_default_host():
     """Ensure default host is 127.0.0.1 for the client."""
     parser = get_parser()
     args = parser.parse_args(["client"])
-    assert args.host == "127.0.0.1"
+    assert args.client_host == "127.0.0.1"
 
 
 def test_server_custom_host():
     """Check if the server correctly sets a custom host."""
     parser = get_parser()
-    args = parser.parse_args(["server", "--host", "0.0.0.0"])
-    assert args.host == "0.0.0.0"
+    args = parser.parse_args(["server", "--server-host", "0.0.0.0"])
+    assert args.server_host == "0.0.0.0"
 
 
 def test_client_server_url():

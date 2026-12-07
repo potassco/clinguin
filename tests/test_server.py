@@ -47,7 +47,6 @@ def start_server():  # nocoverage
 
     # Handle termination signals (SIGTERM, SIGINT)
     def handle_signal(signum: int, _: None) -> None:
-        print(f"Received signal: {signum}")
         stop_coverage()
         sys.exit(0)
 

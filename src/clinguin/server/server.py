@@ -199,7 +199,6 @@ class Server:
 
             backend._prepare_request(request_body)
             operation_result = self._execute_backend_operation(backend, request_body.operation)
-            print(f"Operation result: {operation_result}")
             self.version += 1
             await self.notify_clients(exclude_session_id=session)
 

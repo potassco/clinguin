@@ -235,8 +235,8 @@ def test_cli_passes_server_url(monkeypatch):
         lambda: SimpleNamespace(
             parse_args=lambda: SimpleNamespace(
                 command="client",
-                port=8001,
-                host="0.0.0.0",
+                client_port=8001,
+                client_host="0.0.0.0",
                 server_url="http://10.0.0.2:8000",
                 build=False,
                 theme=None,
@@ -318,11 +318,11 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
     cli.main()
 
     assert events["backend_args_source"] == "share"
-    assert events["server_init"]["port"] == 9000
-    assert events["server_init"]["host"] == "127.0.0.1"
+    assert events["server_init"]["server_port"] == 9000
+    assert events["server_init"]["server_host"] == "127.0.0.1"
     assert events["server_init"]["multi"] is True
-    assert events["client_init"]["port"] == 9001
-    assert events["client_init"]["host"] == "0.0.0.0"
+    assert events["client_init"]["client_port"] == 9001
+    assert events["client_init"]["client_host"] == "0.0.0.0"
     assert events["client_init"]["server_url"] == "http://127.0.0.1:9000"
     assert events["thread"] == {"name": "clinguin-server", "daemon": True}
     assert events["thread_started"] is True

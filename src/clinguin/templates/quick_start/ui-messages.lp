@@ -3,7 +3,7 @@
 % Shows clinguin messages as transient toasts instead of page alerts.
 %
 % Enable it in ui.lp:
-%     #include "ui-messages-toast.lp".
+%     #include "ui-messages.lp".
 % ============================================================================
 
 % ============================================================================

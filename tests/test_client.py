@@ -308,7 +308,6 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
                 theme=None,
                 assets=None,
                 log=logging.INFO,
-                dev=False,
                 inspect=False,
                 include_ds_in_response=True,
             )
@@ -366,4 +365,4 @@ def test_run(mock_uvicorn, client):
     client.run()
 
     # Ensure Uvicorn is called with the correct parameters
-    mock_uvicorn.assert_called_once_with(client.app, host="127.0.0.1", port=8001, log_level="info")
+    mock_uvicorn.assert_called_once_with(client.app, host="127.0.0.1", port=8001, log_level="warning")

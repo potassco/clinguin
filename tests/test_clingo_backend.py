@@ -3,6 +3,8 @@ Test cases for main application functionality using pytest.
 """
 
 import os
+import time
+from pathlib import Path
 
 import pytest
 from clingo import parse_term
@@ -15,11 +17,42 @@ from clinguin.server.data import (
     ExternalType,
     OperationRequest,
 )
+from clinguin.server.ui_files import ENCODINGS_PATH, prepare_ui_file
 
 
 def test_args_invalid_path():
     with pytest.raises(ValueError):
         BackendArgs(domain_files=["wrong/encoding.lp"])
+
+
+def test_package_includes_are_rewritten(tmp_path):
+    ui_file = tmp_path / "ui.lp"
+    ui_file.write_text('#include "clinguin.ui.lp".\n', encoding="utf-8")
+
+    processed_file = prepare_ui_file(str(ui_file))
+    with open(processed_file, "r", encoding="utf-8") as file:
+        contents = file.read()
+
+    expected_include = (Path(ENCODINGS_PATH) / "ui.lp").as_posix()
+    assert f'#include "{expected_include}".' in contents
+
+
+def test_package_include_copy_refreshes_when_source_changes(tmp_path):
+    ui_file = tmp_path / "ui.lp"
+    ui_file.write_text('#include "clinguin.ui.lp".\n', encoding="utf-8")
+
+    processed_file = Path(prepare_ui_file(str(ui_file)))
+    ui_file.write_text('#include "clinguin.menu.lp".\n', encoding="utf-8")
+
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        contents = processed_file.read_text(encoding="utf-8")
+        if "menu.lp" in contents:
+            break
+        time.sleep(0.05)
+
+    expected_include = (Path(ENCODINGS_PATH) / "menu.lp").as_posix()
+    assert f'#include "{expected_include}".' in contents
 
 
 def test_args_invalid_opt_mode():

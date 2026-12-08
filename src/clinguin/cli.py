@@ -41,7 +41,6 @@ def main() -> None:
             port=args.server_port,
             host=args.server_host,
             multi=args.multi,
-            dev=args.dev,
             inspect=args.inspect,
             include_ds_in_response=args.include_ds_in_response,
         )
@@ -65,7 +64,6 @@ def main() -> None:
             port=args.server_port,
             host=args.server_host,
             multi=args.multi,
-            dev=args.dev,
             inspect=args.inspect,
             include_ds_in_response=args.include_ds_in_response,
         )

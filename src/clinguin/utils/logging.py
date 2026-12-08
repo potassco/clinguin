@@ -72,7 +72,7 @@ def configure_logging(stream: TextIO, level: int, use_color: bool) -> None:
         make_handler(logging.ERROR, "RED"),
     ]
     logging.basicConfig(handlers=handlers, level=level)
-    for logger_name in ("httpcore", "websockets"):
+    for logger_name in ("httpx", "httpcore", "websockets"):
         logging.getLogger(logger_name).setLevel(logging.WARNING)
 
 

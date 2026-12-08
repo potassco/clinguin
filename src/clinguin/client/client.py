@@ -100,7 +100,7 @@ class Client:
         log.info("Proxying frontend requests to server at: %s", self.server_url)
         if self.open:
             webbrowser.open(f"http://{self.host}:{self.port}")
-        uvicorn.run(self.app, host=self.host, port=self.port, log_level="info")
+        uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
 
     def backend_http_url(self, path: str) -> str:
         """Build a backend HTTP URL for the given path."""

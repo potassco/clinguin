@@ -110,6 +110,7 @@ async def test_info_endpoint():  # pylint: disable=unused-argument
             assert response.status_code == 200
             assert data["status"] == "running"
             assert data["version"] == 1
+            assert data["css_version"] == 1
             assert data["active_sessions"] == 1
             assert "ui" in data
             assert data["ui"]["id"] == "root"
@@ -126,6 +127,23 @@ async def test_info_endpoint():  # pylint: disable=unused-argument
             assert "_ds_opt" in data["ds"]
             assert "_ds_unsat" in data["ds"]
             assert "_ds_assume" in data["ds"]
+
+
+def test_ui_file_change_rebuilds_css(monkeypatch):
+    generated_for = []
+    server_instance = Server.__new__(Server)
+    server_instance.backend_args = SimpleNamespace(ui_files=["ui.lp"])
+    server_instance.css_version = 1
+
+    monkeypatch.setattr(
+        "clinguin.server.server.generate_tailwind_css",
+        lambda ui_files: generated_for.append(ui_files),
+    )
+
+    server_instance._ui_files_changed({Path("ui.lp")})
+
+    assert generated_for == [["ui.lp"]]
+    assert server_instance.css_version == 2
 
 
 # def test_info_endpoint(server, client):  # pylint: disable=unused-argument

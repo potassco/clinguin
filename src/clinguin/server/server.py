@@ -7,6 +7,7 @@ import time
 import traceback
 import uuid
 from collections.abc import Coroutine, Sequence
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Union
 
@@ -30,6 +31,7 @@ from clinguin.server.json_encoder import JsonEncoder
 
 from ..utils.logging import colored, configure_logging
 from .css import STATIC_DIR, generate_tailwind_css, remove_generated_css
+from .file_watcher import FileWatcher
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +46,6 @@ class Server:
         port: int = 8000,
         host: str = "127.0.0.1",
         multi: bool = False,
-        dev: bool = False,
         inspect: bool = False,
         log_level: int | None = None,
         include_ds_in_response: bool = False,
@@ -65,11 +66,13 @@ class Server:
         self.port = port
         self.host = host
         self.multi = multi
-        self.dev = dev
         self.inspect = inspect
         self.include_ds_in_response = include_ds_in_response
-        self.css_version = 0
+        self.css_version = 1
+        self._ui_file_watcher: FileWatcher | None = None
         self.app = FastAPI()
+        self.app.add_event_handler("startup", self._start_ui_file_watcher)
+        self.app.add_event_handler("shutdown", self._stop_ui_file_watcher)
         self.app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
         self.app.add_middleware(
             CORSMiddleware,
@@ -94,6 +97,28 @@ class Server:
         self.app.get("/info")(self.get_info)
         self.app.post("/operation")(self.execute_operation)
         self.app.websocket("/ws")(self.websocket_endpoint)
+
+    async def _start_ui_file_watcher(self) -> None:
+        """Watch processed UI files and rebuild Tailwind CSS when they change."""
+        self._ui_file_watcher = FileWatcher(self.backend_args.ui_files, self._ui_files_changed)
+        self._ui_file_watcher.start()
+
+    async def _stop_ui_file_watcher(self) -> None:
+        """Stop the UI file watcher during server shutdown."""
+        if self._ui_file_watcher is not None:
+            self._ui_file_watcher.close()
+            self._ui_file_watcher = None
+
+    def _ui_files_changed(self, changed_files: set[Path]) -> None:
+        """Rebuild generated CSS after UI edits."""
+        log.info("UI files changed")
+        try:
+            generate_tailwind_css(self.backend_args.ui_files)
+        except (OSError, RuntimeError):
+            log.exception("Could not regenerate Tailwind CSS after a UI file change")
+            return
+
+        self.css_version += 1
 
     def get_backend(self, session_id: str) -> ClingoBackend:
         """Get the backend for the given session ID."""
@@ -137,22 +162,17 @@ class Server:
 
     async def get_info(self, fastapi_request: Request) -> dict[str, Any]:
         """Retrieve server status or session information."""
-        if self.dev:
-            generate_tailwind_css(self.backend_args.ui_files)
-            self.css_version += 1
         session = self.get_session_from_request(fastapi_request)
         backend = self.get_backend(session)
         response = {
             "status": "running",
             "version": self.version,
+            "css_version": self.css_version,
             "active_sessions": len(self.sessions),
             "features": {
                 "inspector": self.inspect,
             },
         }
-
-        if self.dev:
-            response["css_version"] = self.css_version
 
         try:
             json = backend.get()

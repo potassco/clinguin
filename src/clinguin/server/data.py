@@ -1,3 +1,4 @@
+import logging
 import os
 from argparse import ArgumentParser
 from dataclasses import dataclass, field, fields
@@ -6,6 +7,10 @@ from types import SimpleNamespace
 from typing import Optional
 
 from pydantic import BaseModel
+
+from .ui_files import prepare_ui_file
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -153,6 +158,10 @@ class BackendArgs:
             values = c.split("=")
             if (len(values) != 2) or (not values[0]) or (not values[1]):
                 raise ValueError("Invalid constant format. Expected name=value.")
+
+        self.ui_files = [prepare_ui_file(file) for file in self.ui_files]
+        for file in self.ui_files:
+            log.info("UI file replaced and saved in %s", file)
 
     @classmethod
     def from_args(cls, args: SimpleNamespace):

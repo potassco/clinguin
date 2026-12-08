@@ -122,7 +122,7 @@ class DomainState:
         )
         self._backend._unsat_core = ucore
         if symbols is None:
-            log.warning("Got an UNSAT result with the given domain encoding.")
+            log.warning("Got an UNSAT result with the given domain encoding, returning cached result for %s", ds_id)
             return self._backup_cache[ds_id] if ds_id in self._backup_cache else ""
         return " ".join([str(s) + "." for s in list(self.tag(symbols, ds_tag))]) + "\n"
 
@@ -248,7 +248,9 @@ class DomainState:
             )
             self._backend._unsat_core = ucore
             if symbols is None:
-                log.warning("Got an UNSAT result with the given domain encoding.")
+                log.warning(
+                    "Got an UNSAT result with the given domain encoding. Returning cached result if available for _ds_model"
+                )
                 return (
                     self._backup_cache["_ds_model"] + "\n".join([str(a) + "." for a in self._backend._atoms])
                     if "_ds_model" in self._backup_cache

@@ -2,7 +2,7 @@
 % MENU BAR TEMPLATE
 %
 % Enable it in ui.lp:
-%     #include "menu-bar.lp".
+%     #include "clinguin.ui-menu-bar.lp".
 %
 % The template requires ui_app and provides three insertion points:
 %     menubar_left    - application identity
@@ -11,9 +11,9 @@
 %
 % Edit "CUSTOMIZATION" below for visual changes.
 % Application code in ui.lp can override the default identity with:
-%     menubar_title_override("My title").
-%     menubar_subtitle_override("My subtitle").
-%     menubar_icon_override("My icon").
+%     menubar_title("My title").
+%     menubar_subtitle("My subtitle").
+%     menubar_icon("My icon").
 % Optional elements are available at the end.
 % ============================================================================
 
@@ -26,23 +26,16 @@
 % Comment out a menubar_show/1 fact to hide the corresponding element.
 % ============================================================================
 
-#defined menubar_title_override/1.
-#defined menubar_subtitle_override/1.
-#defined menubar_icon_override/1.
+#defined menubar_title/1.
+#defined menubar_subtitle/1.
+#defined menubar_icon/1.
+#defined menubar_hide/1.
 
-menubar_title(Title) :- menubar_title_override(Title).
-menubar_title("My Application") :- not menubar_title_override(_).
+menubar_title(Title) :- menubar_title(Title).
 
-menubar_subtitle(Subtitle) :- menubar_subtitle_override(Subtitle).
-menubar_subtitle("Interactive ASP application") :-
-    not menubar_subtitle_override(_).
+menubar_subtitle(Subtitle) :- menubar_subtitle(Subtitle).
 
-menubar_icon(Icon) :- menubar_icon_override(Icon).
-menubar_icon("Menu") :- not menubar_icon_override(_).
-
-%menubar_show(icon).
-menubar_show(subtitle).
-menubar_show(theme).
+menubar_icon(Icon) :- menubar_icon(Icon).
 
 
 % ============================================================================
@@ -94,16 +87,12 @@ attr(menubar, class,
         attr(menubar_left, order, 1).
 
             elem(menubar_title_icon, icon, menubar_left) :-
-                menubar_show(icon).
+                menubar_icon(_).
             attr(menubar_title_icon, icon, Icon) :-
-                menubar_icon(Icon),
-                menubar_show(icon).
-            attr(menubar_title_icon, icon_size, "size-5") :-
-                menubar_show(icon).
-            attr(menubar_title_icon, class, "text-primary") :-
-                menubar_show(icon).
-            attr(menubar_title_icon, order, 1) :-
-                menubar_show(icon).
+                menubar_icon(Icon).
+            attr(menubar_title_icon, icon_size, "size-5").
+            attr(menubar_title_icon, class, "text-primary").
+            attr(menubar_title_icon, order, 1).
 
             elem(menubar_heading, div, menubar_left).
             attr(menubar_heading, class,
@@ -113,7 +102,8 @@ attr(menubar, class,
                  "leading-tight")).
             attr(menubar_heading, order, 2).
 
-                elem(menubar_title_text, span, menubar_heading).
+                elem(menubar_title_text, span, menubar_heading):-
+                    menubar_title(Title).
                 attr(menubar_title_text, text, Title) :-
                     menubar_title(Title).
                 attr(menubar_title_text, class,
@@ -124,19 +114,16 @@ attr(menubar, class,
                 attr(menubar_title_text, order, 1).
 
                 elem(menubar_subtitle_text, span, menubar_heading) :-
-                    menubar_show(subtitle).
+                    menubar_subtitle(Subtitle).
                 attr(menubar_subtitle_text, text, Subtitle) :-
-                    menubar_subtitle(Subtitle),
-                    menubar_show(subtitle).
+                    menubar_subtitle(Subtitle).
                 attr(menubar_subtitle_text, class,
                     ("hidden";
                      "truncate";
                      "text-xs";
                      "text-muted-foreground";
-                     "sm:block")) :-
-                    menubar_show(subtitle).
-                attr(menubar_subtitle_text, order, 2) :-
-                    menubar_show(subtitle).
+                     "sm:block")).
+                attr(menubar_subtitle_text, order, 2).
 
 
         % --------------------------------------------------------------------
@@ -169,14 +156,10 @@ attr(menubar, class,
         attr(menubar_right, order, 3).
 
             elem(menubar_theme, theme_toggle, menubar_right) :-
-                menubar_show(theme).
-            attr(menubar_theme, variant, "ghost") :-
-                menubar_show(theme).
-            attr(menubar_theme, size, "icon") :-
-                menubar_show(theme).
-            attr(menubar_theme, order, 100) :-
-                menubar_show(theme).
-
+                not menubar_hide(theme).
+            attr(menubar_theme, variant, "ghost").
+            attr(menubar_theme, size, "icon").
+            attr(menubar_theme, order, 100).
 
 % ============================================================================
 % OPTIONAL ELEMENTS
@@ -191,7 +174,7 @@ attr(menubar, class,
 
 elem(menubar_main_buttons, button_group, menubar_right).
 attr(menubar_main_buttons, order, 1).
-    elem(menubar_next_button, button, menubar_main_buttons).
+    elem(menubar_next_button, button, menubar_main_buttons):- not menubar_hide(browse).
     attr(menubar_next_button, text, "Browse"):- not _clinguin_browsing.
     attr(menubar_next_button, text, "Next solution"):-_clinguin_browsing.
     attr(menubar_next_button, variant, "outline").
@@ -202,7 +185,7 @@ attr(menubar_main_buttons, order, 1).
         attr(menubar_next_button_icon, icon, "Play"):- not _clinguin_browsing.
         attr(menubar_next_button_icon, icon, "SkipForward"):-_clinguin_browsing.
 
-    elem(menubar_download_button, button, menubar_main_buttons).
+    elem(menubar_download_button, button, menubar_main_buttons):- not menubar_hide(download).
     attr(menubar_download_button, text, "Download").
     attr(menubar_download_button, variant, "outline").
     attr(menubar_download_button, size, "xs").
@@ -213,7 +196,7 @@ attr(menubar_main_buttons, order, 1).
         attr(menubar_download_button_icon, icon, "Download").
 
 
-    elem(menubar_select_solution, button, menubar_main_buttons):-_clinguin_browsing.
+    elem(menubar_select_solution, button, menubar_main_buttons):- not menubar_hide(select_solution), _clinguin_browsing.
     attr(menubar_select_solution, text, "Select solution").
     attr(menubar_select_solution, variant, "outline").
     attr(menubar_select_solution, size, "xs").
@@ -226,17 +209,18 @@ attr(menubar_main_buttons, order, 1).
 elem(menubar_danger_buttons, button_group, menubar_right).
 attr(menubar_danger_buttons, order, 2).
 
-    elem(menubar_clear_button, button, menubar_danger_buttons).
+    elem(menubar_clear_button, button, menubar_danger_buttons):- not menubar_hide(clear).
     attr(menubar_clear_button, text, "Clear").
     attr(menubar_clear_button, variant, "destructive").
     attr(menubar_clear_button, size, "xs").
-    attr(menubar_clear_button, order, 2).
+    attr(menubar_clear_button, order, 1).
     when(menubar_clear_button, click, call, clear_assumptions).
 
         elem(menubar_clear_button_icon, icon, menubar_clear_button).
         attr(menubar_clear_button_icon, icon, "Trash").
 
-    elem(menubar_restart_button, button, menubar_danger_buttons).
+
+    elem(menubar_restart_button, button, menubar_danger_buttons):- not menubar_hide(restart).
     attr(menubar_restart_button, text, "Restart").
     attr(menubar_restart_button, variant, "destructive").
     attr(menubar_restart_button, size, "xs").
@@ -245,3 +229,13 @@ attr(menubar_danger_buttons, order, 2).
 
         elem(menubar_restart_button_icon, icon, menubar_restart_button).
         attr(menubar_restart_button_icon, icon, "RotateCcw").
+
+    elem(menubar_stop_browsing_button, button, menubar_danger_buttons):- not menubar_hide(stop_browsing), _clinguin_browsing.
+    attr(menubar_stop_browsing_button, text, "Stop browsing").
+    attr(menubar_stop_browsing_button, variant, "destructive").
+    attr(menubar_stop_browsing_button, size, "xs").
+    attr(menubar_stop_browsing_button, order, 3).
+    when(menubar_stop_browsing_button, click, call, stop_browsing).
+
+        elem(menubar_stop_browsing_button_icon, icon, menubar_stop_browsing_button).
+        attr(menubar_stop_browsing_button_icon, icon, "Square").

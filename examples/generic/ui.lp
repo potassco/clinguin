@@ -2,7 +2,9 @@
 % # CLINGUIN UI QUICK START
 %
 % 1. Include the templates you want to use. (all included by default)
-% 2. Customize each enabled template in its own file or just overwrite it here.
+% 2. Customize each enabled template (starting with ) with its respective options.
+% If you want further customization, you can copy the template in your project and modify it as needed.
+% Then you includ
 % 3. Write your application UI below "APPLICATION UI".
 % ============================================================================
 
@@ -16,23 +18,22 @@
 
 % ### Menu bar
 % Sticky menu bar on top of the application with icon and buttons
-#include "ui-menu-bar.lp".
-	% menubar_title_override("My Application").
-	% menubar_subtitle_override("What this application does").
-	% menubar_icon_override("Menu").
-	show_statements_for_download_and_save("#show sudoku/3.").
+#include "clinguin.ui-menu-bar.lp".
+	menubar_title("Generic UI").
+	menubar_subtitle("A UI for any encoding").
+	menubar_icon("Menu").
 % ---------------------------------------------------
 
 
 % ### Messages
 % Handles clinguin messages by showing alerts to the user
-#include "ui-messages.lp".
+#include "clinguin.ui-messages.lp".
 	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution).
 	% ignore_message_type(info;error;warning;success).
 % ---------------------------------------------------
 
 % ### Dev Tools
-#include "ui-dev.lp".
+#include "clinguin.ui-dev.lp".
 
 % ============================================================================
 % FIXED STRUCTURE
@@ -240,10 +241,10 @@ attr(p_table, class,
 				elem(p_table_body_row_cautious_badge_icon(P), icon, p_table_body_row_cautious_badge(P)):-atom(P),_all(P).
 				attr(p_table_body_row_cautious_badge_icon(P), icon, "Star"):-atom(P),_all(P).
 
-elem(logo, img, menubar_inner).
-attr(logo, src, "/assets/potassco-icon.svg").
-attr(logo, alt, "Potassco").
-attr(logo, class, ("h-8"; "w-auto")).
-attr(logo, loading, "lazy").
-attr(logo, decoding, "async").
+% elem(logo, img, menubar_inner).
+% attr(logo, src, "/assets/potassco-icon.svg").
+% attr(logo, alt, "Potassco").
+% attr(logo, class, ("h-8"; "w-auto")).
+% attr(logo, loading, "lazy").
+% attr(logo, decoding, "async").
 

@@ -16,17 +16,27 @@
 
 % ### Menu bar
 % Sticky menu bar on top of the application with icon and buttons
-% #include "ui-menu-bar.lp".
-	% menubar_title_override("My Application").
-	% menubar_subtitle_override("What this application does").
-	% menubar_icon_override("Menu").
-	% show_statements_for_download_and_save("#show sudoku/3.").
+#include "clinguin.ui-menu-bar.lp".
+	% Title shown in the menu bar
+	menubar_title("Sudoku").
+
+	% Subtitle shown in the menu bar (optional)
+	% menubar_subtitle("What this application does as a subtitle").
+
+	% Icon shown in the menu bar (optional) lookup options in Lucide Icons documentation: www.lucide.dev/icons
+	menubar_icon("Grid3x3").
+
+	% Show statements for download and save (optional)
+	show_statements_for_download_and_save("#show sudoku/3. #show.").
+
+	% Hide specific menu bar elements (optional) All included by default
+	% menubar_hide(theme;browse;download;select_solution;clear;restart).
 % ---------------------------------------------------
 
 
 % ### Messages
 % Handles clinguin messages by showing alerts to the user
-#include "ui-messages.lp".
+#include "clinguin.ui-messages.lp".
 
 	ignore_message_id(unsat).
 	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution).
@@ -67,10 +77,6 @@ attr(ui_app, class,
 % Add the elements of your application below and attach top-level content to
 % ui_content.
 %
-% To replace the menu bar defaults from this file, add:
-%     menubar_title_override("My Application").
-%     menubar_subtitle_override("What this application does").
-%     menubar_icon_override("Menu").
 % ============================================================================
 
 
@@ -81,72 +87,11 @@ shown_value(X,Y,V) :- sudoku(X,Y,V), _clinguin_browsing.
 
 forced_value(X,Y,V) :- _all(sudoku(X,Y,V)), not initial(X,Y,V), not _clinguin_assume(sudoku(X,Y,V),true).
 
-elem(page, div, ui_content).
-attr(page, class, ("min-h-screen";"flex";"justify-center";"bg-background";"text-foreground";"p-6")).
-
-elem(board, div, page).
-attr(board, class, ("flex";"flex-col";"gap-4";"w-fit")).
-
-elem(header, div, board).
-attr(header, class, ("flex";"items-center";"justify-between";"gap-4")).
-attr(header, order, 1).
-
-elem(header_title, div, header).
-attr(header_title, class, ("flex";"items-center";"gap-2")).
-attr(header_title, order, 1).
-
-elem(title_icon, icon, header_title).
-attr(title_icon, icon, "Grid3x3").
-attr(title_icon, icon_size, "size-6").
-attr(title_icon, order, 1).
-
-elem(title_text, h1, header_title).
-attr(title_text, text, "Sudoku").
-attr(title_text, class, ("text-lg";"font-semibold")).
-attr(title_text, order, 2).
-
-elem(header_actions, div, header).
-attr(header_actions, class, ("flex";"items-center";"gap-2")).
-attr(header_actions, order, 2).
-
-elem(next_button, button, header_actions).
-attr(next_button, text, "Next").
-attr(next_button, order, 1).
-attr(next_button, size, "sm").
-when(next_button, click, call, next_solution).
-
-elem(next_icon, icon, next_button).
-attr(next_icon, icon, "SkipForward").
-attr(next_icon, order, 1).
-
-elem(clear_button, button, header_actions).
-attr(clear_button, text, "Clear").
-attr(clear_button, variant, "outline").
-attr(clear_button, size, "sm").
-attr(clear_button, class, ("hover:text-destructive")).
-attr(clear_button, order, 3).
-
-when(clear_button, click, call, clear_assumptions).
-
-elem(clear_icon, icon, clear_button).
-attr(clear_icon, icon, "Trash2").
-attr(clear_icon, order, 1).
-
-elem(actions_sep, separator, header_actions).
-attr(actions_sep, orientation, "vertical").
-attr(actions_sep, class, ("h-5";"mx-1")).
-attr(actions_sep, order, 3).
-
-elem(theme_button, theme_toggle, header_actions).
-attr(theme_button, variant, "ghost").
-attr(theme_button, size, "icon-sm").
-attr(theme_button, order, 4).
-
-elem(main, main, page).
+elem(main, main, ui_content).
 attr(main, class, ("grow";"flex";"items-start";"justify-start";"p-6")).
 attr(main, order, 2).
 
-elem(sudoku_grid, div, board).
+elem(sudoku_grid, div, main).
 attr(sudoku_grid, order, 2).
 attr(sudoku_grid, class, ("grid";"grid-cols-9";"border-2";"border-foreground/60";"rounded-md";"overflow-hidden";"shadow-sm")).
 

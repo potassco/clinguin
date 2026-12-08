@@ -852,7 +852,14 @@ class ClingoBackend:
             file_name (str, optional): The name of the file for the download. Defaults to "clinguin_download.lp".
         """
         if self._model is None:
-            raise RuntimeError("Cant download when there is no model")
+            m = ClinguinMessage(
+                message_id="download_error",
+                message_type="error",
+                title="Download error",
+                content="Cannot download when there is no model selected.",
+            )
+            self._add_message(m)
+            return
         show_prg = show_prg or ""
         prg = "\n".join([f"{s}." for s in self._model])
         ctl = Control()

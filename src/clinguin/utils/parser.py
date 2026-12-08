@@ -405,12 +405,6 @@ def add_server_arguments(parser: ArgumentParser) -> None:
     )
 
     group.add_argument(
-        "--dev",
-        action="store_true",
-        help="Recompile Tailwind CSS whenever the UI is refreshed.",
-    )
-
-    group.add_argument(
         "--inspect",
         action="store_true",
         help="Enable the built-in browser UI inspector.",

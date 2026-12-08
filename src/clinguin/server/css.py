@@ -3,7 +3,6 @@
 import logging
 import os
 import subprocess
-import sys
 
 log = logging.getLogger(__name__)
 
@@ -38,15 +37,24 @@ def _remove_temp_css_file(temp_css_file: str) -> None:
 
 
 def generate_tailwind_css(ui_files: list[str]) -> None:
-    """Runs the Tailwind CLI (via pytailwindcss) once, at startup."""
+    """Compile Tailwind CSS from the current UI encoding files."""
     temp_css_file = _create_temp_css_file(ui_files)
-    log.info("Compiling Tailwind CSS for: %s", ", ".join(ui_files))
+    log.info("Compiling Tailwind CSS")
     try:
-        subprocess.run(["tailwindcss", "-i", temp_css_file, "-o", GENERATED_CSS_PATH], check=True)
-        log.info("CSS compiled successfully -> %s", GENERATED_CSS_PATH)
+        subprocess.run(
+            ["tailwindcss", "-i", temp_css_file, "-o", GENERATED_CSS_PATH],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        log.debug("CSS compiled successfully -> %s", GENERATED_CSS_PATH)
     except subprocess.CalledProcessError as e:
         log.error("CSS compilation failed: %s", e)
-        sys.exit(1)
+        if e.stdout:
+            log.error("Tailwind stdout:\n%s", e.stdout.rstrip())
+        if e.stderr:
+            log.error("Tailwind stderr:\n%s", e.stderr.rstrip())
+        raise RuntimeError("CSS compilation failed") from e
     finally:
         _remove_temp_css_file(temp_css_file)
 

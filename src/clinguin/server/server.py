@@ -29,7 +29,7 @@ from clinguin.server.backends import ClingoBackend
 from clinguin.server.data import OperationRequest
 from clinguin.server.json_encoder import JsonEncoder
 
-from ..utils.logging import colored, configure_logging
+from ..utils.logging import colored, configure_logging, log_time
 from .css import STATIC_DIR, generate_tailwind_css, remove_generated_css
 from .file_watcher import FileWatcher
 
@@ -82,9 +82,11 @@ class Server:
         )
         self.sessions: dict[str, WebSocket] = {}
         self.backends: dict[str, ClingoBackend] = {}
+        self.backend_versions: dict[str, int] = {}
+        self.last_responses: dict[str, dict[str, Any]] = {}
         self.backend: ClingoBackend | None = None
         self.version = 1
-        self.last_response = None
+        self.last_response: dict[str, Any] | None = None
 
         if log_level is not None:
             configure_logging(
@@ -119,16 +121,57 @@ class Server:
             return
 
         self.css_version += 1
+        self._invalidate_cached_response()
 
     def get_backend(self, session_id: str) -> ClingoBackend:
         """Get the backend for the given session ID."""
         if self.multi:
             if session_id not in self.backends:
                 self.backends[session_id] = self.backend_class(args=self.backend_args)
+                self.backend_versions[session_id] = 1
             return self.backends[session_id]
         if self.backend is None:
             self.backend = self.backend_class(args=self.backend_args)
         return self.backend
+
+    def _remove_session(self, session_id: str) -> None:
+        self.sessions.pop(session_id, None)
+        if self.multi:
+            self.backends.pop(session_id, None)
+            self.backend_versions.pop(session_id, None)
+            self.last_responses.pop(session_id, None)
+
+    def _get_version(self, session_id: str) -> int:
+        if self.multi:
+            return self.backend_versions.setdefault(session_id, 1)
+        return self.version
+
+    def _advance_version(self, session_id: str) -> int:
+        if self.multi:
+            self.backend_versions[session_id] = self._get_version(session_id) + 1
+            return self.backend_versions[session_id]
+        self.version += 1
+        return self.version
+
+    def _get_cached_response(self, session_id: str) -> dict[str, Any] | None:
+        if self.multi:
+            return self.last_responses.get(session_id)
+        return self.last_response
+
+    def _cache_response(self, session_id: str, response: dict[str, Any]) -> None:
+        if self.multi:
+            self.last_responses[session_id] = response
+        else:
+            self.last_response = response
+
+    def _invalidate_cached_response(self, session_id: str | None = None) -> None:
+        if self.multi:
+            if session_id is None:
+                self.last_responses.clear()
+            else:
+                self.last_responses.pop(session_id, None)
+        else:
+            self.last_response = None
 
     def get_session_from_request(self, fastapi_request: Request) -> str:
         """Get the backend by inspecting the fastapi request."""
@@ -150,23 +193,23 @@ class Server:
         self, request: Request, call_next: Callable[[Request], Coroutine[Any, Any, Response]]
     ) -> Response:
         """Middleware to log details of every request."""
-        log.info(colored(f"=>=>=>=>=>=>=> {request.method}", "green"))
+        log.info(colored(f"=>=>=>=>=>=>=> {request.method} {request.url.path}", "green"))
         start_time = time.time()
         response = await call_next(request)
         duration = time.time() - start_time
-        log.debug("Completed in %.2fs with status %s", duration, response.status_code)
-        log.info(colored(f"<------------- {response.status_code}", "green"))
+        log_time("Total request", duration)
+        log.info(colored(f"<------------- {response.status_code} (%.2fs) ", "green"), duration)
         return response
 
     # ---------- HTTP endpoints ----------
 
-    async def get_info(self, fastapi_request: Request) -> dict[str, Any]:
+    async def get_info(self, request: Request) -> dict[str, Any]:
         """Retrieve server status or session information."""
-        session = self.get_session_from_request(fastapi_request)
+        session = self.get_session_from_request(request)
         backend = self.get_backend(session)
         response = {
             "status": "running",
-            "version": self.version,
+            "version": self._get_version(session),
             "css_version": self.css_version,
             "active_sessions": len(self.sessions),
             "features": {
@@ -175,13 +218,17 @@ class Server:
         }
 
         try:
-            json = backend.get()
-            ds = None
-            if self.include_ds_in_response:
-                ds = backend._ds_constructor.get_domain_state_dict()
-            json = JsonEncoder.encode(backend._ui_state, ds)
-            self.last_response = json
-            response.update(json)
+            ui_response = self._get_cached_response(session)
+            if ui_response is None:
+                backend.get()
+                ds = None
+                if self.include_ds_in_response:
+                    ds = backend._ds_constructor.get_domain_state_dict()
+                start_time = time.time()
+                ui_response = JsonEncoder.encode(backend._ui_state, ds)
+                log_time("Encoding JSON", time.time() - start_time)
+                self._cache_response(session, ui_response)
+            response.update(ui_response)
             # log.debug("Response: %s", response)
         except Exception as e:
             log.error("Raising exception in endpoint")
@@ -196,15 +243,15 @@ class Server:
     async def execute_operation(self, request_body: OperationRequest, fastapi_request: Request) -> dict[str, Any]:
         """Execute an operation provided by the client."""
 
-        if request_body.client_version < self.version:
+        # Get the backend by inspecting the fastapi request.
+        session = self.get_session_from_request(fastapi_request)
+        if request_body.client_version < self._get_version(session):
             log.warning("Client version is outdated.")
             raise HTTPException(
                 status_code=409,
                 detail="Outdated version. Please sync with the latest version.",
             )
 
-        # Get the session ID from the request headers
-        session = self.get_session_from_request(fastapi_request)
         backend = self.get_backend(session)
 
         try:
@@ -219,10 +266,12 @@ class Server:
 
             backend._prepare_request(request_body)
             operation_result = self._execute_backend_operation(backend, request_body.operation)
-            self.version += 1
-            await self.notify_clients(exclude_session_id=session)
+            version = self._advance_version(session)
+            self._invalidate_cached_response(session)
+            if not self.multi:
+                await self.notify_clients(exclude_session_id=session)
 
-            return {"result": operation_result, "version": self.version}
+            return {"result": operation_result, "version": version}
 
         except HTTPException:
             raise
@@ -254,7 +303,6 @@ class Server:
         """
         # if isinstance(operation, str):
         # operation = [operation]
-        log.info(f"Executing backend operation: {operation}")
         try:
             term = parse_term(operation)
         except Exception as exc:
@@ -288,7 +336,9 @@ class Server:
                     detail=f"Unknown operation: {method_name}",
                 )
             try:
+                start_time = time.time()
                 method(*args)
+                log_time(f"Execution of {method_name}", time.time() - start_time)
             except Exception as exc:
                 log.exception("Error executing operation %s", method_name)
                 raise HTTPException(
@@ -338,11 +388,11 @@ class Server:
         except WebSocketDisconnect:
             log.info(colored("<-------------", "blue"))
             log.info("Client %s disconnected", session_id)
-            del self.sessions[session_id]
+            self._remove_session(session_id)
         except (ValueError, TypeError, RuntimeError) as e:  # nocoverage
             log.error("Error: %s", e)
             await websocket.send_json({"error": str(e)})
-            del self.sessions[session_id]
+            self._remove_session(session_id)
 
     async def notify_clients(self, exclude_session_id: str | None = None) -> None:
         """Notify all connected clients of a version update in single-backend mode."""

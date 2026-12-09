@@ -146,6 +146,74 @@ def test_ui_file_change_rebuilds_css(monkeypatch):
     assert server_instance.css_version == 2
 
 
+def test_backend_versions_and_cached_responses_follow_backend_scope():
+    server_instance = Server.__new__(Server)
+    server_instance.multi = True
+    server_instance.backend_versions = {}
+    server_instance.last_responses = {}
+    server_instance.last_response = None
+    server_instance.version = 1
+
+    session_a_response = {"ui": {"id": "a"}}
+    session_b_response = {"ui": {"id": "b"}}
+    server_instance._cache_response("session-a", session_a_response)
+    server_instance._cache_response("session-b", session_b_response)
+
+    assert server_instance._get_version("session-a") == 1
+    assert server_instance._advance_version("session-a") == 2
+    assert server_instance._get_version("session-b") == 1
+    assert server_instance._get_cached_response("session-a") is session_a_response
+    assert server_instance._get_cached_response("session-b") is session_b_response
+
+    server_instance._invalidate_cached_response("session-a")
+    assert server_instance._get_cached_response("session-a") is None
+    assert server_instance._get_cached_response("session-b") is session_b_response
+
+
+@pytest.mark.asyncio
+async def test_info_reuses_cached_ui_until_backend_version_changes():
+    class FakeUIState:
+        def get_elements(self):
+            return []
+
+        def get_attributes_grouped(self):
+            return []
+
+        def get_whens_grouped(self):
+            return []
+
+    class FakeBackend:
+        def __init__(self):
+            self._ui_state = FakeUIState()
+            self.get_calls = 0
+
+        def get(self):
+            self.get_calls += 1
+
+    server_instance = Server.__new__(Server)
+    server_instance.multi = False
+    server_instance.backend = FakeBackend()
+    server_instance.backends = {}
+    server_instance.backend_versions = {}
+    server_instance.last_responses = {}
+    server_instance.version = 1
+    server_instance.last_response = None
+    server_instance.css_version = 1
+    server_instance.sessions = {}
+    server_instance.inspect = False
+    server_instance.include_ds_in_response = False
+    request = SimpleNamespace(headers={"session-id": "session"})
+
+    await server_instance.get_info(request)
+    await server_instance.get_info(request)
+    assert server_instance.backend.get_calls == 1
+
+    server_instance._advance_version("session")
+    server_instance._invalidate_cached_response("session")
+    await server_instance.get_info(request)
+    assert server_instance.backend.get_calls == 2
+
+
 # def test_info_endpoint(server, client):  # pylint: disable=unused-argument
 #     """Test the /info endpoint."""
 #     response = client.get("/info")

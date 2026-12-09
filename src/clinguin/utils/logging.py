@@ -26,6 +26,8 @@ COLORS = {
     "NORMAL": "\033[0m",
 }
 
+log = logging.getLogger(__name__)
+
 
 class SingleLevelFilter(logging.Filter):
     """
@@ -54,7 +56,7 @@ def configure_logging(stream: TextIO, level: int, use_color: bool) -> None:
 
     def format_str(color: str) -> str:
         if use_color:
-            return f"{COLORS[color]}%(levelname).4s:{COLORS['GREY']} (%(module)s)  - %(message)s{COLORS['NORMAL']}"
+            return f"{COLORS[color]}%(levelname).4s:{COLORS['GREY']} %(module)-10.10s  - %(message)s{COLORS['NORMAL']}"
         return "%(levelname).4s:  - %(message)s"  # nocoverage
 
     def make_handler(level: int, color: str) -> "logging.StreamHandler[TextIO]":
@@ -117,3 +119,14 @@ def domctl_log(text: Any) -> str:
         str: The colored text
     """
     return colored(text, "MAGENTA")
+
+
+def log_time(process, time):
+    """
+    Logs the time taken for a given process.
+
+    Args:
+        process (str): The name of the process.
+        time (float): The time taken in seconds.
+    """
+    log.debug("%s ↠ %s: %s", colored("⏲", "YELLOW"), process, colored(f"{time:.2f}", "YELLOW"))

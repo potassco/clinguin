@@ -29,7 +29,7 @@ from clinguin.server.data import (
 )
 from clinguin.server.domain_state import DomainState
 from clinguin.server.ui import UIState
-from clinguin.utils.logging import domctl_log
+from clinguin.utils.logging import domctl_log, log_time
 
 # from ....utils.transformer import UsesSignatureTransformer
 
@@ -665,9 +665,13 @@ class ClingoBackend:
         Updates the UI state by calling all domain state methods
         and creating a new control object (ui_control) using the UI files provided
         """
+        start_time = time.time()
         domain_state = self._ds_constructor.get_domain_state()
+        log_time("Getting domain state", time.time() - start_time)
         self._ui_state = UIState(self._args.ui_files, domain_state, self._constants_argument_list)
+        start_time = time.time()
         self._ui_state.update_ui_state()
+        log_time("Updating UI state", time.time() - start_time)
         self._ui_state.replace_images_with_b64()
 
     ########################################################################################################

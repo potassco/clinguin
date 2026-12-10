@@ -7,6 +7,7 @@
 
 import { parseUpdateOperation, toWebSocketUrl, aspArgumentSplitter, toAspTerm } from '$lib/utils';
 import type { AppError } from '$lib/types';
+import { tick } from 'svelte';
 import { toast } from 'svelte-sonner';
 
 // Vite dev runs on 5173 and still needs the backend on 8000.
@@ -64,6 +65,7 @@ class AppContext {
   };
 
   private ws: WebSocket | null = null;
+  private _dispatchingUiReady = false;
 
   error = $state<AppError | null>(null);
 
@@ -85,6 +87,7 @@ class AppContext {
     this.ui = data.ui ?? null;
     this.ds = data.ds ?? null;
     this.connected = true;  // set once, never reset
+    await this._dispatchUiReady();
   };
 
   private _extractErrorMessage = async (response: Response): Promise<string> => {
@@ -157,11 +160,37 @@ class AppContext {
       this.files = {};
       if (this.ui === null) {
         this.error = { code: 500, title: 'Server error', message: 'Unexpected response format. Expected ui field.' };
+      } else {
+        await this._dispatchUiReady();
       }
     } catch (err) {
       this.error = { code: 500, title: 'Server Error', message: this._errorMessage(err) };
     } finally {
       this.loading = false;
+    }
+  };
+
+  private _dispatchUiReady = async (): Promise<void> => {
+    if (!this.ui || this._dispatchingUiReady) return;
+
+    this._dispatchingUiReady = true;
+    try {
+      await tick();
+
+      const dispatch = async (node: ClinguinNode): Promise<void> => {
+        for (const when of node.when ?? []) {
+          if (when.event === 'update') {
+            await this.handleWhen(when);
+          }
+        }
+        for (const child of node.children ?? []) {
+          await dispatch(child);
+        }
+      };
+
+      await dispatch(this.ui);
+    } finally {
+      this._dispatchingUiReady = false;
     }
   };
 

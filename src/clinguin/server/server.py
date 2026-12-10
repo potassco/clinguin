@@ -322,7 +322,6 @@ class Server:
             operations = [term]
 
         for o in operations:
-            print("Context before resolving:", backend._context)
             term = self._resolve_context_value(o, backend._context)
             method_name = term.name
             args = [self._symbol_to_python(arg) for arg in term.arguments]
@@ -344,7 +343,6 @@ class Server:
             log_time(f"Execution of {method_name}", time.time() - start_time)
 
     def _resolve_context_value(self, symbol, context):
-        print("Resolving context value for symbol:", symbol)
         if symbol.type != SymbolType.Function:
             return symbol
         args = [self._resolve_context_value(a, context) for a in symbol.arguments]

@@ -38,7 +38,6 @@
 % Handles clinguin messages by showing alerts to the user
 #include "clinguin.ui-messages.lp".
 
-	ignore_message_id(unsat).
 	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution).
 	% ignore_message_type(info;error;warning;success).
 % ---------------------------------------------------
@@ -144,5 +143,7 @@ elem(cell_item(X,Y,V), dropdown_menu(item), cell_content(X,Y)) :- pos(X,Y), val(
 attr(cell_item(X,Y,V), text, V) :- pos(X,Y), val(V).
 attr(cell_item(X,Y,V), order, V+2) :- pos(X,Y), val(V).
 attr(cell_item(X,Y,V), class, "text-destructive") :- pos(X,Y), val(V), not _any(sudoku(X,Y,V)).
-when(cell_item(X,Y,V), click, call, (add_assumption(sudoku(X,Y,V),true), explain("((initial,3),)"))) :- pos(X,Y), val(V), not _any(sudoku(X,Y,V)).
-when(cell_item(X,Y,V), click, call, add_assumption(sudoku(X,Y,V),true)) :- pos(X,Y), val(V), _any(sudoku(X,Y,V)).
+when(cell_item(X,Y,V), click, call, add_assumption(sudoku(X,Y,V),true)) :- pos(X,Y), val(V).
+
+% Trigger explanation when UI is updated
+when(ui_app, update, call, explain) :- _clinguin_unsat, not _clinguin_explanation.

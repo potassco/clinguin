@@ -3,7 +3,7 @@
  *
  * Every component receives a ClinguinNode and uses FrontendElement to extract:
  *   - attr(key): reads an attribute value from the node by key
- *   - actions: a DOM-ready event handler map built from the node's when/4 entries
+ *   - actions: DOM event handlers from when/4; mount actions run from Svelte's onMount
  *
  */
 
@@ -39,12 +39,15 @@ export class FrontendElement {
 		 */
 
 		const whens = this.node.when ?? [];
-		const events = [...new Set(whens.map((w) => w.event))];
+		const events = [
+			...new Set(whens.filter((w) => !['update'].includes(w.event)).map((w) => w.event))
+		];
 
 		this.actions = Object.fromEntries(
 			events.map((event) => [
 				event.includes('_') ? `on${toPascalCase(event)}` : `on${event}`,
 				async (arg: unknown) => {
+
 					const e = arg instanceof Event ? arg : undefined;
 					const value = e ? undefined : arg;
 					if (e?.type === 'submit') {
@@ -84,6 +87,8 @@ export class FrontendElement {
 
 		);
 	}
+
+
 	/**
 	 * Reads an attribute value from the node by key.
 	 * Returns fallback (default: '') if the key is not found.

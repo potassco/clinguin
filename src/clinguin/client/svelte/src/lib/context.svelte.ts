@@ -43,25 +43,25 @@ class AppContext {
     this.context.length = 0;
   };
 
-    addFormContext = async (
-      form: HTMLFormElement,
-      submitter?: HTMLElement | null
-    ): Promise<void> => {
-      for (const [key, value] of new FormData(form, submitter)) {
-        if (typeof value === 'string') {
-          const input = form.elements.namedItem(key);
-          const type =
-            input instanceof RadioNodeList
-              ? 'radio'
-              : (input as HTMLInputElement | null)?.type;
+  addFormContext = async (
+    form: HTMLFormElement,
+    submitter?: HTMLElement | null
+  ): Promise<void> => {
+    for (const [key, value] of new FormData(form, submitter)) {
+      if (typeof value === 'string') {
+        const input = form.elements.namedItem(key);
+        const type =
+          input instanceof RadioNodeList
+            ? 'radio'
+            : (input as HTMLInputElement | null)?.type;
 
-          this.addContext(key, toAspTerm(value, type));
-        } else if (value.name) {
-          this.addContext(key, JSON.stringify(value.name));
-          this.files[value.name] = await value.text();
-        }
+        this.addContext(key, toAspTerm(value, type));
+      } else if (value.name) {
+        this.addContext(key, JSON.stringify(value.name));
+        this.files[value.name] = await value.text();
       }
-    };
+    }
+  };
 
   private ws: WebSocket | null = null;
 
@@ -149,7 +149,7 @@ class AppContext {
     try {
       const data = await this._doFetchInfo();
       this.version = data.version;
-	  this.cssVersion = data.css_version ?? this.cssVersion;
+      this.cssVersion = data.css_version ?? this.cssVersion;
       this.inspectorEnabled = data.features?.inspector ?? false;
       this.ui = data.ui ?? null;
       this.ds = data.ds ?? null;
@@ -171,16 +171,21 @@ class AppContext {
   handleWhen = async (when: ClinguinWhen, event?: Event, value?: unknown): Promise<void> => {
     if (!when) return;
     switch (when.action) {
-      case 'call':
+      case 'call': {
         if (!when.operation) return;
-        await this.callOperation(when.operation);
+        const form =
+          event?.type === 'submit' && event.target instanceof HTMLFormElement
+            ? event.target
+            : undefined;
+        await this.callOperation(when.operation, form);
         return;
+      }
       case 'update':
         if (!when.operation) return;
         const parsed = parseUpdateOperation(when.operation);
         if (!parsed) {
-            console.warn('update: invalid operation:', when.operation);
-            return;
+          console.warn('update: invalid operation:', when.operation);
+          return;
         }
         this._applyUpdate(parsed.id, parsed.key, parsed.value);
         return;
@@ -209,8 +214,39 @@ class AppContext {
    * On 409 (version conflict), syncs with the latest UI before rethrowing.
    * On success, fetches the updated UI.
    */
-  callOperation = async (operation: string): Promise<void> => {
+  private _clearFormInvalid = (form?: HTMLFormElement): void => {
+    if (!form) return;
+    console.log("Clearing form invalid state for form: ", form);
+    for (const element of Array.from(form.elements)) {
+      element.removeAttribute('aria-invalid');
+    }
+  };
+
+  private _markFormInvalid = (form: HTMLFormElement | undefined, message: string): void => {
+    this._clearFormInvalid(form);
+    if (!form) return;
+
+    const prefixes = ['Missing required value for ', 'Invalid value for '];
+    const prefix = prefixes.find((candidate) => message.startsWith(candidate));
+    const fieldName = prefix ? message.slice(prefix.length) : '';
+    if (!fieldName) return;
+
+    const matchingControls = form.elements.namedItem(fieldName);
+    const controls =
+      matchingControls instanceof RadioNodeList
+        ? Array.from(matchingControls)
+        : matchingControls
+          ? [matchingControls]
+          : [];
+    for (const control of controls) {
+      control.setAttribute('aria-invalid', 'true');
+    }
+  };
+
+  callOperation = async (operation: string, form?: HTMLFormElement): Promise<void> => {
     this.loading = true;
+    this._clearFormInvalid(form);
+
     try {
       const context = $state.snapshot(this.context);
 
@@ -231,6 +267,7 @@ class AppContext {
       if (!response.ok) {
         const message = await this._extractErrorMessage(response);
         if (response.status === 400) {
+          this._markFormInvalid(form, message);
           toast.warning(message);
           return;
         }
@@ -258,20 +295,20 @@ class AppContext {
     if (!this.ui) return;
 
     const findAndUpdate = (node: ClinguinNode): boolean => {
-        if (node.id === id) {
-            const existing = (node.attributes ?? []).find((a) => a.key === key);
-            if (existing) {
-                existing.value = value;
-            } else {
-                (node.attributes ??= []).push({id, key, value});
-            }
-            return true;
+      if (node.id === id) {
+        const existing = (node.attributes ?? []).find((a) => a.key === key);
+        if (existing) {
+          existing.value = value;
+        } else {
+          (node.attributes ??= []).push({ id, key, value });
         }
-        return (node.children ?? []).some(findAndUpdate);
+        return true;
+      }
+      return (node.children ?? []).some(findAndUpdate);
     };
 
     findAndUpdate(this.ui);
-};
+  };
 
 }
 

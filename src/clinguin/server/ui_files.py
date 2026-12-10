@@ -16,6 +16,7 @@ from .file_watcher import FileWatcher
 log = logging.getLogger(__name__)
 
 ENCODINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates", "encodings")
+_INCLUDE_PATTERN = re.compile(r'(?m)^([ \t]*#include[ \t]+)"([^"]+)"')
 
 
 def _replace_package_includes(content: str) -> str:
@@ -37,7 +38,9 @@ class _UIFileManager:
         self._watcher = FileWatcher([], self._refresh_changed_files)
 
     def _write_rewritten_file(self, source: Path, destination: Path) -> None:
-        content = _replace_package_includes(source.read_text(encoding="utf-8"))
+        content = source.read_text(encoding="utf-8")
+        content = self._replace_local_includes(source, content)
+        content = _replace_package_includes(content)
         temporary_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -56,17 +59,44 @@ class _UIFileManager:
             if temporary_path is not None and temporary_path.exists():
                 temporary_path.unlink()
 
+    def _replace_local_includes(self, source: Path, content: str) -> str:
+        """Rewrite relative includes to managed copies, processing included files recursively."""
+
+        def replace_include(match: re.Match[str]) -> str:
+            include_name = match.group(2)
+            if include_name.startswith("clinguin."):
+                return match.group(0)
+
+            include_source = Path(include_name)
+            if not include_source.is_absolute():
+                include_source = source.parent / include_source
+            include_destination = self._process_source(include_source.resolve())
+            return f'{match.group(1)}"{include_destination.as_posix()}"'
+
+        return _INCLUDE_PATTERN.sub(replace_include, content)
+
+    def _process_source(self, source: Path) -> Path:
+        destination = self._outputs.get(source)
+        if destination is not None:
+            return destination
+
+        destination_name = hashlib.sha256(os.fsencode(source)).hexdigest() + source.suffix
+        destination = Path(self._temp_dir.name) / destination_name
+        self._outputs[source] = destination
+        self._watcher.add_file(source)
+        try:
+            self._write_rewritten_file(source, destination)
+        except Exception:
+            self._outputs.pop(source, None)
+            raise
+        return destination
+
     def process(self, file: str) -> str:
         source = Path(file).resolve()
         with self._lock:
-            if source not in self._outputs:
-                destination_name = hashlib.sha256(os.fsencode(source)).hexdigest() + source.suffix
-                destination = Path(self._temp_dir.name) / destination_name
-                self._write_rewritten_file(source, destination)
-                self._outputs[source] = destination
-                self._watcher.add_file(source)
-                self._watcher.start()
-            return str(self._outputs[source])
+            destination = self._process_source(source)
+            self._watcher.start()
+            return str(destination)
 
     def _refresh_changed_files(self, changed_files: set[Path]) -> None:
         with self._lock:

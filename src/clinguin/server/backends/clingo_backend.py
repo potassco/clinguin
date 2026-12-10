@@ -23,6 +23,7 @@ from clinguin.server.data import (
     BackendArgs,
     ClinguinFile,
     ClinguinMessage,
+    ClinguinValueError,
     DynamicRule,
     ExternalType,
     OperationRequest,
@@ -36,6 +37,17 @@ from clinguin.utils.logging import domctl_log, log_time
 enable_python()
 # pylint: disable=attribute-defined-outside-init
 log = logging.getLogger(__name__)
+
+
+def parse_function_term(value: str) -> Symbol:
+    try:
+        term = parse_term(value)
+        if term.type != SymbolType.Function:
+            raise ClinguinValueError(f"Expected a symbol of type function, got: {value}")
+        return term
+    except Exception as e:
+        log.error("Failed to parse term input '%s': %s", value, e)
+        raise ClinguinValueError(f"Failed to parse '{value}' as ASP term")
 
 
 class ClingoBackend:
@@ -909,7 +921,7 @@ class ClingoBackend:
 
             predicate (str): The clingo symbol to be added
         """
-        predicate_symbol = parse_term(predicate)
+        predicate_symbol = parse_function_term(predicate)
         if predicate_symbol not in self._atoms:
             self._add_atom(predicate_symbol)
             self._init_ctl()
@@ -924,7 +936,7 @@ class ClingoBackend:
 
             predicate (str): The clingo symbol to be added
         """
-        predicate_symbol = parse_term(predicate)
+        predicate_symbol = parse_function_term(predicate)
         if predicate_symbol in self._atoms:
             self._atoms.remove(predicate_symbol)
             self._init_ctl()
@@ -1028,7 +1040,7 @@ class ClingoBackend:
             atom (str): The clingo symbol to be added as a true assumption
             value (str or bool): The value of the assumption, either "true"/"false" or True/False
         """
-        atom_symbol = parse_term(atom)
+        atom_symbol = parse_function_term(atom)
         if atom_symbol not in [a[0] for a in self._assumptions]:
             self._add_assumption(atom_symbol, value)
             self._outdate()
@@ -1041,7 +1053,7 @@ class ClingoBackend:
         Arguments:
             atom (str): The clingo symbol to be removed
         """
-        atom_symbol = parse_term(atom)
+        atom_symbol = parse_function_term(atom)
         for a, v in self._assumptions:
             if a == atom_symbol:
                 self._assumptions.remove((a, v))
@@ -1062,7 +1074,7 @@ class ClingoBackend:
                 take part of that position. For instance, `person(anna,any)`,
                 will remove all assumptions of atom person, where the first argument is anna.
         """
-        atom_symbol = parse_term(atom)
+        atom_symbol = parse_function_term(atom)
         arity = len(atom_symbol.arguments)
         to_remove = []
         for s, v in self._assumptions:
@@ -1089,7 +1101,7 @@ class ClingoBackend:
             atom (str): The clingo symbol to be set
             value (str): The value (release, true or false)
         """
-        symbol = parse_term(atom)
+        symbol = parse_function_term(atom)
         name = value.strip('"')
         if name == "release":
             external_type = ExternalType.Release
@@ -1164,7 +1176,7 @@ class ClingoBackend:
         if assumption_signatures is None:
             self._explain()
             return
-        signatures = parse_term(assumption_signatures)
+        signatures = parse_function_term(assumption_signatures)
         if signatures.type != SymbolType.Function:
             raise ValueError("Assumption signatures should be a function, like: ((initial,2),(sudoku,3))")
         if signatures.name != "":

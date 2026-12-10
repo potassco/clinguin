@@ -55,6 +55,36 @@ def test_package_include_copy_refreshes_when_source_changes(tmp_path):
     assert f'#include "{expected_include}".' in contents
 
 
+def test_relative_includes_are_rewritten_recursively_and_watched(tmp_path):
+    ui_file = tmp_path / "ui.lp"
+    first_include = tmp_path / "parts" / "first.lp"
+    second_include = first_include.parent / "nested" / "second.lp"
+    second_include.parent.mkdir(parents=True)
+
+    ui_file.write_text('#include "parts/first.lp".\n', encoding="utf-8")
+    first_include.write_text('#include "nested/second.lp".\nfirst_fact.\n', encoding="utf-8")
+    second_include.write_text("before_edit.\n", encoding="utf-8")
+
+    processed_ui_file = Path(prepare_ui_file(str(ui_file)))
+    processed_first_include = Path(processed_ui_file.read_text(encoding="utf-8").split('"')[1])
+    processed_second_include = Path(processed_first_include.read_text(encoding="utf-8").split('"')[1])
+
+    assert processed_first_include != first_include
+    assert processed_second_include != second_include
+    assert "first_fact." in processed_first_include.read_text(encoding="utf-8")
+    assert "before_edit." in processed_second_include.read_text(encoding="utf-8")
+
+    second_include.write_text("after_edit.\n", encoding="utf-8")
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        contents = processed_second_include.read_text(encoding="utf-8")
+        if "after_edit." in contents:
+            break
+        time.sleep(0.05)
+
+    assert "after_edit." in contents
+
+
 def test_args_invalid_opt_mode():
     with pytest.raises(ValueError):
         BackendArgs(domain_files=["tests/data/encoding.lp"], default_opt_mode="invalid_mode")

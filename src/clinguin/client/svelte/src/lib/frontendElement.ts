@@ -10,6 +10,7 @@
 import { getAttr } from '$lib/utils';
 import type { ClinguinNode } from '$lib/types';
 import { appContext } from '$lib/context.svelte';
+import { toast } from 'svelte-sonner';
 import type { HTMLAttributes } from 'svelte/elements';
 import { toPascalCase } from '$lib/resolveComponent';
 
@@ -48,7 +49,32 @@ export class FrontendElement {
 					const value = e ? undefined : arg;
 					if (e?.type === 'submit') {
 						e.preventDefault();
-						await appContext.addFormContext(e.target as HTMLFormElement, (e as SubmitEvent).submitter);
+						const form = e.target;
+						if (!(form instanceof HTMLFormElement)) return;
+
+						const controls = Array.from(form.elements).filter(
+							(control): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+								control instanceof HTMLInputElement ||
+								control instanceof HTMLSelectElement ||
+								control instanceof HTMLTextAreaElement
+						);
+						for (const control of controls) {
+							control.removeAttribute('aria-invalid');
+						}
+						if (!form.checkValidity()) {
+							const firstInvalid = controls.find((control) => !control.validity.valid);
+							if (firstInvalid) {
+								firstInvalid.setAttribute('aria-invalid', 'true');
+
+								firstInvalid.focus();
+								const label = firstInvalid.labels?.[0]?.textContent?.trim();
+								const fieldName = label || firstInvalid.name || firstInvalid.id || 'Field';
+								toast.warning(`${firstInvalid.validationMessage}`);
+							}
+							return;
+						}
+
+						await appContext.addFormContext(form, (e as SubmitEvent).submitter);
 					}
 					for (const w of whens.filter((w) => w.event === event).sort((a, b) => Number(a.action === 'call') - Number(b.action === 'call'))) {
 						await appContext.handleWhen(w, e, value);
@@ -81,7 +107,7 @@ export class FrontendElement {
 		const result: Partial<T> = {};
 		const attrs = this.node.attributes ?? [];
 		const keysToCheck = keys.length > 0 ? keys
-		: attrs.map((a) => a.key as keyof T).filter((k) => !CLINGUIN_ATTRS.has(k as string));
+			: attrs.map((a) => a.key as keyof T).filter((k) => !CLINGUIN_ATTRS.has(k as string));
 
 		for (const key of keysToCheck) {
 			const value = getAttr(this.node, key as string);

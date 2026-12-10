@@ -77,12 +77,12 @@ attr(dev_drawer, direction, right).
         attr(dev_drawer_header, order, 1).
 
         elem(dev_drawer_title, drawer(title), dev_drawer_header).
-        attr(dev_drawer_title, content, "Dev tools").
+        attr(dev_drawer_title, content, "Developer tools").
         attr(dev_drawer_title, class, "text-lg").
         attr(dev_drawer_title, order, 1).
 
         elem(dev_drawer_description, drawer(description), dev_drawer_header).
-        attr(dev_drawer_description, content, "See the input to the UI encoding").
+        attr(dev_drawer_description, content, "Domain state facts (input to the UI encoding)").
         attr(dev_drawer_description, order, 2).
         attr(dev_drawer_description, class, "mb-4").
 

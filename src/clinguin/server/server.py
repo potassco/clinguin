@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from clinguin.server.backends import ClingoBackend
-from clinguin.server.data import OperationRequest
+from clinguin.server.data import ClinguinValueError, OperationRequest
 from clinguin.server.json_encoder import JsonEncoder
 
 from ..utils.logging import colored, configure_logging, log_time
@@ -274,8 +274,11 @@ class Server:
             return {"result": operation_result, "version": version}
 
         except HTTPException:
+            log.error("HTTPException occurred in /operation")
             raise
         except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except ClinguinValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             log.error("ERROR IN /operation: %s", repr(e))
@@ -319,6 +322,7 @@ class Server:
             operations = [term]
 
         for o in operations:
+            print("Context before resolving:", backend._context)
             term = self._resolve_context_value(o, backend._context)
             method_name = term.name
             args = [self._symbol_to_python(arg) for arg in term.arguments]
@@ -335,18 +339,12 @@ class Server:
                     status_code=400,
                     detail=f"Unknown operation: {method_name}",
                 )
-            try:
-                start_time = time.time()
-                method(*args)
-                log_time(f"Execution of {method_name}", time.time() - start_time)
-            except Exception as exc:
-                log.exception("Error executing operation %s", method_name)
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Error executing operation {method_name}: {exc}",
-                ) from exc
+            start_time = time.time()
+            method(*args)
+            log_time(f"Execution of {method_name}", time.time() - start_time)
 
     def _resolve_context_value(self, symbol, context):
+        print("Resolving context value for symbol:", symbol)
         if symbol.type != SymbolType.Function:
             return symbol
         args = [self._resolve_context_value(a, context) for a in symbol.arguments]
@@ -354,15 +352,18 @@ class Server:
             return Function(symbol.name, args, symbol.positive)
 
         key = args[0].string if args[0].type == SymbolType.String else str(args[0])
-        value = {c.key: c.value for c in context}.get(key, "")
+        context_value = {c.key: c.value for c in context}.get(key)
 
-        if value == "":
-            if len(args) == 2:
-                return args[1]
+        if context_value is None or context_value == "":
+            default = args[1] if len(args) == 2 else None
+            if default is not None:
+                return default
+            log.error("Missing required value for: %s", key)
             raise HTTPException(status_code=400, detail=f"Missing required value for {key}")
 
         try:
-            return parse_term(value)
+            log.debug(f"Replaced context key: {key} by: {context_value}")
+            return parse_term(context_value)
         except RuntimeError as error:
             raise HTTPException(
                 status_code=400,

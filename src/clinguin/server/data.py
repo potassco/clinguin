@@ -13,6 +13,10 @@ from .ui_files import prepare_ui_file
 log = logging.getLogger(__name__)
 
 
+class ClinguinValueError(Exception):
+    """Custom exception for Clinguin value errors."""
+
+
 @dataclass
 class ClinguinMessage:
     """

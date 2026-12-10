@@ -8,7 +8,7 @@ attr(main, class, ("flex";"flex-col";"gap-8";"p-6";"max-w-xl")).
 
 elem(person_form, form, main).
 attr(person_form, order, 1).
-when(person_form, submit, call, add_atom(person(_context_value(name, "Anonymous"), _context_value(age, 0), _context_value(pet, none)))).
+when(person_form, submit, call, add_atom(person(_context_value(name, "Anonymous"), _context_value(age), _context_value(pet, none)))).
 
 elem(person_fields, field(set), person_form).
 
@@ -32,9 +32,11 @@ attr(label(X), order, 1) :- input(X, _, _).
 
 elem(X, input, field(X)) :- input(X, _, _).
 attr(X, name, X) :- input(X, _, _).
+attr(X, required, true) :- input(X, _, _).
 attr(X, order, 2) :- input(X, _, _).
 
 attr(name, placeholder, "Anonymous").
+attr(name, type, "text").
 attr(age, type, "number").
 attr(age, min, 0).
 

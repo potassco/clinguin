@@ -488,8 +488,11 @@ class ClingoBackend:
             if symbol.is_external:
                 symbol_str = str(symbol.symbol)
                 log.debug("Setting external symbol found: %s", symbol_str)
-                # TODO hopefully in clingo 6 we can access the external value on the control
-                self._externals[symbol_str] = ExternalType.Free
+                if symbol_str in self._externals:
+                    self._set_external(symbol.symbol, self._externals[symbol_str])
+                else:
+                    # TODO hopefully in clingo 6 we can access the external value on the control
+                    self._externals[symbol_str] = ExternalType.Free
 
     def _set_external(self, symbol: Symbol, external_type: ExternalType):
         """

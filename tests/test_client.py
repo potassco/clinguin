@@ -243,6 +243,7 @@ def test_cli_passes_server_url(monkeypatch):
                 assets=None,
                 log=logging.INFO,
                 include_ds_in_response=True,
+                open=False,
             )
         ),
     )
@@ -310,6 +311,7 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
                 log=logging.INFO,
                 inspect=False,
                 include_ds_in_response=True,
+                open=False,
             )
         ),
     )
@@ -317,11 +319,11 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
     cli.main()
 
     assert events["backend_args_source"] == "share"
-    assert events["server_init"]["server_port"] == 9000
-    assert events["server_init"]["server_host"] == "127.0.0.1"
+    assert events["server_init"]["port"] == 9000
+    assert events["server_init"]["host"] == "127.0.0.1"
     assert events["server_init"]["multi"] is True
-    assert events["client_init"]["client_port"] == 9001
-    assert events["client_init"]["client_host"] == "0.0.0.0"
+    assert events["client_init"]["port"] == 9001
+    assert events["client_init"]["host"] == "0.0.0.0"
     assert events["client_init"]["server_url"] == "http://127.0.0.1:9000"
     assert events["thread"] == {"name": "clinguin-server", "daemon": True}
     assert events["thread_started"] is True
@@ -329,7 +331,7 @@ def test_share_starts_server_and_client(monkeypatch, capsys):
     assert events["client_ran"] is True
 
     stdout = capsys.readouterr().out
-    assert "Share URL: http://localhost:9001" in stdout
+    assert "Running URL: http://localhost:9001" in stdout
     assert "ngrok http 9001" in stdout
 
 

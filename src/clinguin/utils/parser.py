@@ -113,7 +113,7 @@ def get_parser() -> ArgumentParser:
 # ----------------- Client -----------------
 
 
-def add_client_args(parser: ArgumentParser) -> None:
+def add_client_args(parser: ArgumentParser, client_host_default: str = "127.0.0.1") -> None:
     group = parser.add_argument_group("Client", description="Options for configuring the Clinguin client.")
     group.add_argument(
         "--client-port",
@@ -126,7 +126,7 @@ def add_client_args(parser: ArgumentParser) -> None:
     group.add_argument(
         "--client-host",
         type=str,
-        default="127.0.0.1",
+        default=client_host_default,
         metavar="",
         help="Host to bind the client to. Use 0.0.0.0 for external access.",
     )
@@ -203,7 +203,7 @@ def setup_share_parser(subparsers: _SubParsersAction) -> None:  # type: ignore
     )
     add_logger(parser)
     add_server_arguments(parser)
-    add_client_args(parser)
+    add_client_args(parser, client_host_default="0.0.0.0")
 
 
 # ----------------- Server -----------------

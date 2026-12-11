@@ -89,6 +89,22 @@ def client() -> Generator[httpx.Client, None, None]:
         yield client
 
 
+@pytest.fixture
+def server_factory(monkeypatch):
+    """Create initialized server instances without generating CSS."""
+    monkeypatch.setattr(
+        "clinguin.server.server.generate_tailwind_css",
+        lambda ui_files: None,
+    )
+
+    def create_server(**kwargs):
+        kwargs.setdefault("backend_class", ClingoBackend)
+        kwargs.setdefault("backend_args", SimpleNamespace(ui_files=[]))
+        return Server(**kwargs)
+
+    return create_server
+
+
 @pytest.mark.asyncio
 async def test_info_endpoint():  # pylint: disable=unused-argument
     """Test the /info endpoint."""
@@ -129,11 +145,9 @@ async def test_info_endpoint():  # pylint: disable=unused-argument
             assert "_ds_assume" in data["ds"]
 
 
-def test_ui_file_change_rebuilds_css(monkeypatch):
+def test_ui_file_change_rebuilds_css(monkeypatch, server_factory):
     generated_for = []
-    server_instance = Server.__new__(Server)
-    server_instance.backend_args = SimpleNamespace(ui_files=["ui.lp"])
-    server_instance.css_version = 1
+    server_instance = server_factory(backend_args=SimpleNamespace(ui_files=["ui.lp"]))
 
     monkeypatch.setattr(
         "clinguin.server.server.generate_tailwind_css",
@@ -146,13 +160,8 @@ def test_ui_file_change_rebuilds_css(monkeypatch):
     assert server_instance.css_version == 2
 
 
-def test_backend_versions_and_cached_responses_follow_backend_scope():
-    server_instance = Server.__new__(Server)
-    server_instance.multi = True
-    server_instance.backend_versions = {}
-    server_instance.last_responses = {}
-    server_instance.last_response = None
-    server_instance.version = 1
+def test_backend_versions_and_cached_responses_follow_backend_scope(server_factory):
+    server_instance = server_factory(multi=True)
 
     session_a_response = {"ui": {"id": "a"}}
     session_b_response = {"ui": {"id": "b"}}
@@ -171,7 +180,7 @@ def test_backend_versions_and_cached_responses_follow_backend_scope():
 
 
 @pytest.mark.asyncio
-async def test_info_reuses_cached_ui_until_backend_version_changes():
+async def test_info_reuses_cached_ui_until_backend_version_changes(server_factory):
     class FakeUIState:
         def get_elements(self):
             return []
@@ -190,18 +199,8 @@ async def test_info_reuses_cached_ui_until_backend_version_changes():
         def get(self):
             self.get_calls += 1
 
-    server_instance = Server.__new__(Server)
-    server_instance.multi = False
+    server_instance = server_factory()
     server_instance.backend = FakeBackend()
-    server_instance.backends = {}
-    server_instance.backend_versions = {}
-    server_instance.last_responses = {}
-    server_instance.version = 1
-    server_instance.last_response = None
-    server_instance.css_version = 1
-    server_instance.sessions = {}
-    server_instance.inspect = False
-    server_instance.include_ds_in_response = False
     request = SimpleNamespace(headers={"session-id": "session"})
 
     await server_instance.get_info(request)

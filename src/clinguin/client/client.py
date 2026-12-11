@@ -99,7 +99,8 @@ class Client:
         log.info("🚀 Starting client on %s:%s", self.host, self.port)
         log.info("Proxying frontend requests to server at: %s", self.server_url)
         if self.open:
-            webbrowser.open(f"http://{self.host}:{self.port}")
+            browser_host = "localhost" if self.host in {"0.0.0.0", "::"} else self.host
+            webbrowser.open(f"http://{browser_host}:{self.port}")
         uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
 
     def backend_http_url(self, path: str) -> str:

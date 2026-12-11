@@ -13,6 +13,7 @@ from clinguin.server.backends import BackendArgs, ClingoBackend
 from clinguin.server.data import (
     ClinguinFile,
     ClinguinMessage,
+    ClinguinValueError,
     DynamicRule,
     ExternalType,
     OperationRequest,
@@ -255,7 +256,7 @@ def test_interaction_browse_select_download():
     assert backend._handler is None
     assert backend._iterator is None
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ClinguinValueError):
         backend.download()
 
 

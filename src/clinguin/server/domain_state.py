@@ -204,18 +204,15 @@ class DomainState:
     @property
     def _ds_files(self):
         """Files known to the backend and their state."""
-        prg = (
-            "#defined _clinguin_file/1. #defined _clinguin_optional_file/1. "
-            "#defined _clinguin_active_file/1. #defined _clinguin_file_content/2. "
-        )
+        prg = "#defined _clinguin_file/1. #defined _clinguin_file/2. " "#defined _clinguin_file_content/2. "
 
         for f in self._backend._files.values():
             name = String(f.name)
             prg += f"_clinguin_file({name}). "
             if f.optional:
-                prg += f"_clinguin_optional_file({name}). "
+                prg += f"_clinguin_file({name},optional). "
             if f.active:
-                prg += f"_clinguin_active_file({name}). "
+                prg += f"_clinguin_file({name},active). "
             if f.uploaded:
                 prg += f"_clinguin_file_content({name},{String(f.content)}). "
         return prg + "\n"
@@ -399,9 +396,9 @@ class DomainState:
         """
         Adds information about the dynamic rules.
 
-        Includes predicate  ``_clinguin_rule/1`` for every rule that has been added.
+        Includes predicate  ``_clinguin_rule/2`` for every rule that has been added.
         """
-        prg = "#defined _clinguin_rule/1. "
+        prg = "#defined _clinguin_rule/2. "
         for r in self._backend._rules.values():
             state = "active" if r.is_active else "inactive"
             prg += f'_clinguin_rule("{r.rule!s}", {state}). '

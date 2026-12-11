@@ -180,7 +180,8 @@ attr(menubar_main_buttons, order, 1).
     attr(menubar_next_button, variant, "outline").
     attr(menubar_next_button, size, "xs").
     attr(menubar_next_button, order, 3).
-    when(menubar_next_button, click, call, next_solution).
+    when(menubar_next_button, click, call, next_solution(O)):-browse_opt_mode(O).
+    when(menubar_next_button, click, call, next_solution):-not browse_opt_mode(_).
         elem(menubar_next_button_icon, icon, menubar_next_button).
         attr(menubar_next_button_icon, icon, "Play"):- not _clinguin_browsing.
         attr(menubar_next_button_icon, icon, "SkipForward"):-_clinguin_browsing.
@@ -209,15 +210,6 @@ attr(menubar_main_buttons, order, 1).
 elem(menubar_danger_buttons, button_group, menubar_right).
 attr(menubar_danger_buttons, order, 2).
 
-    elem(menubar_clear_button, button, menubar_danger_buttons):- not menubar_hide(clear).
-    attr(menubar_clear_button, text, "Clear").
-    attr(menubar_clear_button, variant, "destructive").
-    attr(menubar_clear_button, size, "xs").
-    attr(menubar_clear_button, order, 1).
-    when(menubar_clear_button, click, call, clear_assumptions).
-
-        elem(menubar_clear_button_icon, icon, menubar_clear_button).
-        attr(menubar_clear_button_icon, icon, "Trash").
 
 
     elem(menubar_restart_button, button, menubar_danger_buttons):- not menubar_hide(restart).
@@ -230,7 +222,7 @@ attr(menubar_danger_buttons, order, 2).
         elem(menubar_restart_button_icon, icon, menubar_restart_button).
         attr(menubar_restart_button_icon, icon, "RotateCcw").
 
-    elem(menubar_stop_browsing_button, button, menubar_danger_buttons):- not menubar_hide(stop_browsing), _clinguin_browsing.
+    elem(menubar_stop_browsing_button, button, menubar_main_buttons):- not menubar_hide(stop_browsing), _clinguin_browsing.
     attr(menubar_stop_browsing_button, text, "Stop browsing").
     attr(menubar_stop_browsing_button, variant, "destructive").
     attr(menubar_stop_browsing_button, size, "xs").

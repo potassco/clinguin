@@ -11,7 +11,7 @@ available_file(F) :- _clinguin_optional_file(F).
 configured_file(F) :- available_file(F), not _clinguin_file_content(F, _).
 uploaded_file(F) :- _clinguin_file_content(F, _).
 
-activated_file(F) :- _clinguin_active_file(F), available_file(F).
+activated_file(F) :- _clinguin_file(F,active), available_file(F).
 
 has_domain_file :- domain_file(_).
 has_configured_file :- configured_file(_).

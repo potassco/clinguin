@@ -98,9 +98,23 @@ class DynamicRule:
             raise ValueError("Rule must end with a period.")
 
     @property
+    def is_show_statement_signature(self) -> bool:
+        """Check if the rule is a #show statement."""
+        return self.rule.strip().startswith("#show") and ":" not in self.rule
+
+    @property
+    def is_show_statement_atom(self) -> bool:
+        """Check if the rule is a #show statement with an atom."""
+        return self.rule.strip().startswith("#show") and ":" in self.rule
+
+    @property
     def prg(self) -> str:
         """Get the program representation of the rule."""
-        if self.is_fact:
+        if self.is_show_statement_signature:
+            return self.rule
+        if self.is_show_statement_atom:
+            rule_str = self.rule[:-1] + f", {self.external}."
+        elif self.is_fact:
             rule_str = self.rule[:-1] + f":- {self.external}."
         else:
             rule_str = self.rule[:-1] + f", {self.external}."

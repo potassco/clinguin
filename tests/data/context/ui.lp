@@ -135,11 +135,11 @@ attr(file_name(N), order, 1) :- _clinguin_file_content(N, _).
 elem(file_toggle(N), button, file_header(N)) :- _clinguin_file_content(N, _).
 attr(file_toggle(N), size, "sm") :- _clinguin_file_content(N, _).
 attr(file_toggle(N), order, 2) :- _clinguin_file_content(N, _).
-attr(file_toggle(N), text, "Deactivate") :- _clinguin_active_file(N).
-attr(file_toggle(N), variant, "outline") :- _clinguin_active_file(N).
-attr(file_toggle(N), text, "Activate") :- _clinguin_file_content(N, _), not _clinguin_active_file(N).
-when(file_toggle(N), click, call, deactivate_file(N)) :- _clinguin_active_file(N).
-when(file_toggle(N), click, call, activate_file(N)) :- _clinguin_file_content(N, _), not _clinguin_active_file(N).
+attr(file_toggle(N), text, "Deactivate") :- _clinguin_file(N,active).
+attr(file_toggle(N), variant, "outline") :- _clinguin_file(N,active).
+attr(file_toggle(N), text, "Activate") :- _clinguin_file_content(N, _), not _clinguin_file(N,active).
+when(file_toggle(N), click, call, deactivate_file(N)) :- _clinguin_file(N,active).
+when(file_toggle(N), click, call, activate_file(N)) :- _clinguin_file_content(N, _), not _clinguin_file(N,active).
 
 elem(file_content(N), text, file_box(N)) :- _clinguin_file_content(N, _).
 attr(file_content(N), text, Content) :- _clinguin_file_content(N, Content).

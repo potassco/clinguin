@@ -17,9 +17,9 @@ ds_state_input(context,"Client Context","Keys and values submitted by the client
 ds_state_input_elem(context,_clinguin_context(K,V)):- _clinguin_context(K,V).
 
 ds_state_input(files,"Files","Uploaded files, their contents, and currently active files").
-ds_state_input_elem(files,_clinguin_optional_file(F)):- _clinguin_optional_file(F).
-ds_state_input_elem(files,_clinguin_active_file(F)):- _clinguin_active_file(F).
 ds_state_input_elem(files,_clinguin_file_content(F,C)):- _clinguin_file_content(F,C).
+ds_state_input_elem(files,_clinguin_file(F)):- _clinguin_file(F).
+ds_state_input_elem(files,_clinguin_file(F,T)):- _clinguin_file(F,T).
 
 ds_state_input(constants,"Constants","Command-line constants used by the domain encoding").
 ds_state_input_elem(constants,_clinguin_const(K,V)):- _clinguin_const(K,V).

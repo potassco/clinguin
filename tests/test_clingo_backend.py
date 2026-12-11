@@ -117,9 +117,9 @@ def test_optional_files_in_domain_state(tmp_path):
 
     files_state = backend._ds_constructor._ds_files
 
-    assert '_clinguin_optional_file("optional.lp").' in files_state
+    assert '_clinguin_file("optional.lp",optional).' in files_state
     assert '_clinguin_file_content("optional.lp"' not in files_state
-    assert '_clinguin_active_file("optional.lp").' not in files_state
+    assert '_clinguin_file("optional.lp",active).' not in files_state
 
 
 def test_domain_files_initialized():
@@ -130,8 +130,8 @@ def test_domain_files_initialized():
         "encoding.lp", path="tests/data/encoding.lp", active=True, optional=False
     )
     assert '_clinguin_file("encoding.lp").' in files_state
-    assert '_clinguin_active_file("encoding.lp").' in files_state
-    assert '_clinguin_optional_file("encoding.lp").' not in files_state
+    assert '_clinguin_file("encoding.lp",active).' in files_state
+    assert '_clinguin_file("encoding.lp",optional).' not in files_state
 
 
 def test_domain_files_cannot_be_changed():
@@ -146,7 +146,7 @@ def test_activate_deactivate_optional_file():
 
     backend.activate_file("optional-one.lp")
     assert backend._files["optional-one.lp"].active
-    assert '_clinguin_active_file("optional-one.lp").' in backend._ds_constructor._ds_files
+    assert '_clinguin_file("optional-one.lp",active).' in backend._ds_constructor._ds_files
 
     backend.deactivate_file("optional-one.lp")
     assert not backend._files["optional-one.lp"].active

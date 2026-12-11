@@ -537,6 +537,8 @@ class ClingoBackend:
             rule (str): The rule to be added
             incremental (bool): Whether the rule is incremental or not. Incremental will ground only the new rule.
         """
+        if self._is_browsing:
+            self._outdate()
         external = self._get_new_auxiliary_symbol()
         dynamic_rule = DynamicRule(rule, str(external), is_incremental=incremental)
         self._rules[rule] = dynamic_rule
@@ -559,6 +561,11 @@ class ClingoBackend:
         Args:
             dynamic_rule (DynamicRule): The dynamic rule to be deactivated
         """
+        if self._is_browsing:
+            self._outdate()
+
+        if dynamic_rule.is_show_statement_signature:
+            raise ValueError("Cannot deactivate a #show statement signature.")
         external_symbol = parse_term(dynamic_rule.external)
         self._set_external(external_symbol, ExternalType.False_)
         dynamic_rule.is_active = False
@@ -570,6 +577,8 @@ class ClingoBackend:
         Args:
             dynamic_rule (DynamicRule): The dynamic rule to be activated
         """
+        if self._is_browsing:
+            self._outdate()
         external_symbol = parse_term(dynamic_rule.external)
         self._set_external(external_symbol, ExternalType.True_)
         dynamic_rule.is_active = True
@@ -738,19 +747,23 @@ class ClingoBackend:
         self._ground()
 
     # ------------- Browsing
-    def next_solution(self, opt_mode="ignore", opt_timeout=None):
+    def next_solution(self, opt_mode=None, opt_timeout=None):
         """
         Obtains the next solution. If a no browsing has been started yet, then it calls solve,
         otherwise it iterates the models in the last call. To keep the atoms shown in the solution, use :func:`~select`.
 
         Arguments:
-                opt_mode: The clingo optimization mode, bu default is 'ignore', to browse only optimal models use 'optN'
+                opt_mode: The clingo optimization mode, bu default is the default_opt_mode in the arguments,
+                            to browse only optimal models use 'optN'
                 opt_timeout: The timeout in seconds to find an optimal solution. If not provided, the default timeout
                         provided in the command line is used. If no timeout is provided, it will wait until an optimal
                         solution is found. Otherwise, if the timeout is reached, it will return the current solution
                         without proving optimality.
         """
         opt_timeout = int(opt_timeout) if opt_timeout is not None else None
+        if opt_mode is None:
+            opt_mode = self._args.default_opt_mode
+
         if self._ctl.configuration.solve.opt_mode != opt_mode:
             log.debug("Ended browsing since opt mode changed")
             self._outdate()
@@ -783,7 +796,7 @@ class ClingoBackend:
                     self._add_message(message)
 
                     break
-                timeout = opt_timeout if opt_timeout is not None else self._opt_timeout
+                timeout = opt_timeout if opt_timeout is not None else self._args.opt_timeout
                 if timeout is not None and time.time() - start > timeout:
                     log.warning(
                         "Timeout for finding optimal model was reached. Returning model without proving optimality."
@@ -984,7 +997,7 @@ class ClingoBackend:
         """
         file = self._get_file(name)
         if not file.optional:
-            raise ValueError(f"File {name} is always active")
+            raise ValueError(f"File {name} can't be deactivated")
         if file.active:
             file.active = False
             self._init_ctl()
@@ -1160,6 +1173,17 @@ class ClingoBackend:
         self._activate_rule(self._rules[rule])
         self._outdate()
 
+    def clear_rules(self):
+        """
+        Removes all rules and resets the backend.
+        and finally updates the model and returns the updated gui as a Json structure.
+        """
+        self._outdate()
+        self._rules = {}
+        self._init_ctl()
+        self._ground()
+
+    # -------- Explanation
     def explain(self, assumption_signatures: str = None):
         """
         Provides an explanation for the current state of the program.

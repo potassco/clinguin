@@ -35,6 +35,9 @@
 
 	% Hide specific menu bar elements (optional) All included by default
 	% menubar_hide(theme;browse;download;select_solution;clear;restart;stop_browsing).
+
+	% Browse optimization mode (optional)
+	% browse_opt_mode("optN"). browse_opt_mode("opt").
 % ---------------------------------------------------
 
 

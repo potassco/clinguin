@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import webbrowser
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -37,6 +38,7 @@ class Client:
         theme: str | None = None,
         assets: str | None = None,
         log_level: int | None = None,
+        open: bool = False,
     ):
         """
         Initialize the client.
@@ -49,10 +51,12 @@ class Client:
             theme (str | None): Path to a custom CSS file.
             assets (str | None): Path to a directory of static assets.
             log_level (int): Log level for the client.
+            open (bool): Whether to open the client in the default web browser after starting.
         """
         self.port = port
         self.host = host
         self.server_url = server_url.rstrip("/")
+        self.open = open
 
         if os.path.exists(os.path.dirname(__file__)):
             # Development mode (running from source)
@@ -94,7 +98,10 @@ class Client:
         """Run the client."""
         log.info("🚀 Starting client on %s:%s", self.host, self.port)
         log.info("Proxying frontend requests to server at: %s", self.server_url)
-        uvicorn.run(self.app, host=self.host, port=self.port, log_level="info")
+        if self.open:
+            browser_host = "localhost" if self.host in {"0.0.0.0", "::"} else self.host
+            webbrowser.open(f"http://{browser_host}:{self.port}")
+        uvicorn.run(self.app, host=self.host, port=self.port, log_level="warning")
 
     def backend_http_url(self, path: str) -> str:
         """Build a backend HTTP URL for the given path."""

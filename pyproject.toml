@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "clinguin"
 authors = [{ name = "Susana Hahn", email = "hahnmartinlu@uni-potsdam.de" }]
-description = "A template project."
+description = "ASP based interactivity and User Interface design"
 requires-python = ">=3.9"
 license = { file = "LICENSE" }
 dynamic = ["version"]
@@ -20,19 +20,31 @@ dependencies = [
     "clingo",
     "clorm",
     "networkx",
-	"pytailwindcss"
+    "pytailwindcss",
+    "clingexplaid",
 ]
 
 
 [project.urls]
-Homepage = "https://github.com/krr-up/clinguin.git/"
+Homepage = "https://github.com/potassco/clinguin.git/"
+Documentation = "https://docs.potassco.org/clinguin/"
+Repository = "https://github.com/potassco/clinguin"
+Issues = "https://github.com/potassco/clinguin/issues"
+Changelog = "https://github.com/potassco/clinguin/blob/master/CHANGES.md"
 
 [project.optional-dependencies]
 format = ["black", "isort", "autoflake"]
 lint_pylint = ["pylint"]
 typecheck = ["types-setuptools", "mypy"]
 test = ["pytest", "pytest-asyncio", "coverage[toml]"]
-doc = ["mkdocs", "mkdocs-material", "mkdocstrings[python]"]
+doc = [
+    "mkdocs",
+    "mkdocs-material",
+    "mkdocstrings[python]",
+    "clindocs>=1.5.1",
+    "mkdocs-literate-nav",
+    "pygments_clingo",
+]
 dev = ["clinguin[test,typecheck,lint_pylint]"]
 
 [project.scripts]

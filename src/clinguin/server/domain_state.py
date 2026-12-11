@@ -10,7 +10,7 @@ from typing import Optional, Union
 from clingo import Control, String, Symbol, parse_term
 from clingo.symbol import Function
 
-from clinguin.server.data import ClinguinMessage
+from clinguin.server.data import ClinguinMessage, ExternalType
 from clinguin.utils.logging import domctl_log
 
 log = logging.getLogger(__name__)
@@ -72,8 +72,10 @@ class DomainState:
             "_ds_unsat",  # Keep after all solve calls
             "_ds_assume",
             "_ds_external",
+            "_ds_rule",
             "_ds_atom",
             "_ds_messages",
+            "_ds_explanation",
         ]
 
     def clear_cache(self, methods: Optional[list[str]] = None):
@@ -116,10 +118,11 @@ class DomainState:
             self._backend._ctl,
             self._backend._assumption_list,
             self._backend._on_model,
+            include_all_atoms=not self._backend._args.explicit_show,
         )
         self._backend._unsat_core = ucore
         if symbols is None:
-            log.warning("Got an UNSAT result with the given domain encoding.")
+            log.warning("Got an UNSAT result with the given domain encoding, returning cached result for %s", ds_id)
             return self._backup_cache[ds_id] if ds_id in self._backup_cache else ""
         return " ".join([str(s) + "." for s in list(self.tag(symbols, ds_tag))]) + "\n"
 
@@ -162,8 +165,14 @@ class DomainState:
         for f in self._domain_state_constructors:
             prg = getattr(self, f)
             ctl = Control(["0"])
-            ctl.add("base", [], prg)
-            ctl.ground([("base", [])])
+            try:
+                ctl.add("base", [], prg)
+                ctl.ground([("base", [])])
+            except RuntimeError:
+                log.error("Error obtaining symbols of domain constructor %s. Program with invalid syntax:\n%s", f, prg)
+                raise RuntimeError(
+                    f"Error obtaining symbols of domain constructor {f}. Program with invalid syntax: \n{prg}"
+                )
             symbols = []
             with ctl.solve(yield_=True) as handle:
                 for m in handle:
@@ -195,18 +204,15 @@ class DomainState:
     @property
     def _ds_files(self):
         """Files known to the backend and their state."""
-        prg = (
-            "#defined _clinguin_file/1. #defined _clinguin_optional_file/1. "
-            "#defined _clinguin_active_file/1. #defined _clinguin_file_content/2. "
-        )
+        prg = "#defined _clinguin_file/1. #defined _clinguin_file/2. " "#defined _clinguin_file_content/2. "
 
         for f in self._backend._files.values():
             name = String(f.name)
             prg += f"_clinguin_file({name}). "
             if f.optional:
-                prg += f"_clinguin_optional_file({name}). "
+                prg += f"_clinguin_file({name},optional). "
             if f.active:
-                prg += f"_clinguin_active_file({name}). "
+                prg += f"_clinguin_file({name},active). "
             if f.uploaded:
                 prg += f"_clinguin_file_content({name},{String(f.content)}). "
         return prg + "\n"
@@ -231,10 +237,17 @@ class DomainState:
                 domctl_log(f"domctl.solve({[(str(a),b) for a,b in self._backend._assumption_list]}, yield_=True)")
             )
 
-            symbols, ucore = self.solve(self._backend._ctl, self._backend._assumption_list, self._backend._on_model)
+            symbols, ucore = self.solve(
+                self._backend._ctl,
+                self._backend._assumption_list,
+                self._backend._on_model,
+                include_all_atoms=not self._backend._args.explicit_show,
+            )
             self._backend._unsat_core = ucore
             if symbols is None:
-                log.warning("Got an UNSAT result with the given domain encoding.")
+                log.warning(
+                    "Got an UNSAT result with the given domain encoding. Returning cached result if available for _ds_model"
+                )
                 return (
                     self._backup_cache["_ds_model"] + "\n".join([str(a) + "." for a in self._backend._atoms])
                     if "_ds_model" in self._backup_cache
@@ -307,7 +320,7 @@ class DomainState:
         """
         Adds information about the statisfiablity of the domain control
 
-        Includes predicate ``_clinguin_unsat/0`` if the domain control is unsat
+        Includes predicate ``/0`` if the domain control is unsat
         """
         prg = "#defined _clinguin_unsat/0. "
         if self._backend._unsat_core is not None:
@@ -364,12 +377,31 @@ class DomainState:
         Includes predicate  ``_clinguin_external/2`` for every external atom that has been set.
         """
         prg = "#defined _clinguin_external/2. "
-        for a in self._backend._externals["true"]:
-            prg += f"_clinguin_external({a!s},true). "
-        for a in self._backend._externals["false"]:
-            prg += f"_clinguin_external({a!s},false). "
-        for a in self._backend._externals["released"]:
-            prg += f"_clinguin_external({a!s},release). "
+        for s, v in self._backend._externals.items():
+            if v == ExternalType.Free:
+                v_str = "free"
+            elif v == ExternalType.True_:
+                v_str = "true"
+            elif v == ExternalType.False_:
+                v_str = "false"
+            elif v == ExternalType.Release:
+                v_str = "release"
+            else:
+                raise ValueError(f"Unknown external type: {v}")
+            prg += f"_clinguin_external({s!s},{v_str}). "
+        return prg + "\n"
+
+    @property
+    def _ds_rule(self):
+        """
+        Adds information about the dynamic rules.
+
+        Includes predicate  ``_clinguin_rule/2`` for every rule that has been added.
+        """
+        prg = "#defined _clinguin_rule/2. "
+        for r in self._backend._rules.values():
+            state = "active" if r.is_active else "inactive"
+            prg += f'_clinguin_rule("{r.rule!s}", {state}). '
         return prg + "\n"
 
     @property
@@ -405,7 +437,7 @@ class DomainState:
         """
         prg = "#defined _clinguin_const/2. "
         for k, v in self._backend._constants.items():
-            prg += f"_clinguin_const({k},{v})."
+            prg += f'_clinguin_const("{k}",{v}).'
         return prg + "\n"
 
     @property
@@ -418,6 +450,20 @@ class DomainState:
         prg = "#defined _clinguin_message/4. "
         for message in self._backend._messages:
             prg += f'_clinguin_message({message.message_id},{message.message_type},"{message.title}","{message.content}"). '
+        return prg + "\n"
+
+    @property
+    def _ds_explanation(self):
+        """
+        Adds explanation information to the domain state.
+
+        Includes predicate ``_clinguin_explanation/1`` for each assumption in the minimal unsatisfiable subset.
+        """
+        prg = "#defined _clinguin_explanation/1. #defined _clinguin_explanation/0."
+        if self._backend._explanation_mus is not None:
+            prg += "_clinguin_explanation. "
+            for a in self._backend._explanation_mus.assumptions:
+                prg += f"_clinguin_explanation({a.symbol!s}). "
         return prg + "\n"
 
     @staticmethod
@@ -433,17 +479,21 @@ class DomainState:
         return tagged
 
     @staticmethod
-    def solve(ctl: Control, assumptions: list[Union[tuple[Symbol, bool], int]], on_model=lambda m: None):
+    def solve(
+        ctl: Control,
+        assumptions: list[Union[tuple[Symbol, bool], int]],
+        on_model=lambda m: None,
+        include_all_atoms=True,
+    ):
         """
         Adds information about the browsing to the domain state.
 
-        Includes predicate  _clinguin_unsat/0
         """
         with ctl.solve(assumptions=assumptions, yield_=True) as result:
             model_symbols = None
             for m in result:
                 on_model(m)
-                model_symbols = m.symbols(shown=True, atoms=True, theory=True)
+                model_symbols = m.symbols(shown=True, atoms=include_all_atoms, theory=True)
             if model_symbols is None:
                 return None, result.core()
         return model_symbols, None

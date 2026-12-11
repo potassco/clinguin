@@ -13,7 +13,7 @@ pip install .
 Terminal 1 — start the server:
 
 ```bash
-clinguin server --domain-files tests/data/encoding.lp --ui-files tests/data/ui.lp --port 8000
+clinguin server --domain-files tests/data/encoding.lp --ui-files tests/data/ui.lp --server-port 8000
 ```
 
 Terminal 2 — start the client:

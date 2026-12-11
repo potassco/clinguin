@@ -44,7 +44,7 @@ The frontend lives in `src/clinguin/client/svelte/`. Node.js 18+ is required.
 Terminal 1: start the server from the project root:
 
 ```bash
-clinguin server --domain-files tests/data/encoding.lp --ui-files tests/data/ui.lp --port 8000
+clinguin server --domain-files tests/data/encoding.lp --ui-files tests/data/ui.lp --server-port 8000
 ```
 
 Terminal 2: start the Svelte dev server (from the project root):

@@ -1,10 +1,20 @@
+import logging
 import os
 from argparse import ArgumentParser
 from dataclasses import dataclass, field, fields
+from enum import IntEnum
 from types import SimpleNamespace
 from typing import Optional
 
 from pydantic import BaseModel
+
+from .ui_files import prepare_ui_file
+
+log = logging.getLogger(__name__)
+
+
+class ClinguinValueError(Exception):
+    """Custom exception for Clinguin value errors."""
 
 
 @dataclass
@@ -67,6 +77,74 @@ class ClinguinFile:
 
 
 @dataclass
+class DynamicRule:
+    """
+    Represents a rule added from the UI.
+
+    Attributes:
+        rule (str): The rule as a string.
+        external (Optional[str]): The external atom associated with the rule to disable/enable.
+        is_active (bool): Whether the rule is currently active.
+        is_incremental (bool): Whether the rule is incrementally in its own program.
+    """
+
+    rule: str
+    external: str
+    is_active: bool = True
+    is_incremental: bool = True
+
+    def __post_init__(self):
+        if not self.rule.endswith("."):
+            raise ValueError("Rule must end with a period.")
+
+    @property
+    def is_show_statement_signature(self) -> bool:
+        """Check if the rule is a #show statement."""
+        return self.rule.strip().startswith("#show") and ":" not in self.rule
+
+    @property
+    def is_show_statement_atom(self) -> bool:
+        """Check if the rule is a #show statement with an atom."""
+        return self.rule.strip().startswith("#show") and ":" in self.rule
+
+    @property
+    def prg(self) -> str:
+        """Get the program representation of the rule."""
+        if self.is_show_statement_signature:
+            return self.rule
+        if self.is_show_statement_atom:
+            rule_str = self.rule[:-1] + f", {self.external}."
+        elif self.is_fact:
+            rule_str = self.rule[:-1] + f":- {self.external}."
+        else:
+            rule_str = self.rule[:-1] + f", {self.external}."
+
+        # if self.is_incremental:
+        # return "#program " + self.program_name + ".\n" + rule_str + f" #external {self.external}."
+
+        return rule_str + f" #external {self.external}."
+
+    @property
+    def program_name(self) -> str:
+        """Get the program representation of the rule."""
+        return "prg_" + self.external
+
+    @property
+    def is_fact(self) -> bool:
+        """Check if the rule represents a single atom."""
+        return ":-" not in self.rule
+
+    @property
+    def is_constraint(self) -> bool:
+        """Check if the rule represents a constraint."""
+        return self.rule.startswith(":-")
+
+    def __hash__(self) -> int:
+        """Hash by fields that remain stable while the rule is stored in a set."""
+        return hash((self.rule, self.external))
+
+
+@dataclass
 class BackendArgs:
     """Base arguments for ClingoBackend."""
 
@@ -79,6 +157,7 @@ class BackendArgs:
     clingo_ctl_arg: list[str] = field(default_factory=list)
     default_opt_mode: str = "ignore"
     opt_timeout: Optional[int] = None
+    explicit_show: bool = False
 
     def __post_init__(self):
         """Validates that file paths exist and are actual files."""
@@ -97,6 +176,10 @@ class BackendArgs:
             values = c.split("=")
             if (len(values) != 2) or (not values[0]) or (not values[1]):
                 raise ValueError("Invalid constant format. Expected name=value.")
+
+        self.ui_files = [prepare_ui_file(file) for file in self.ui_files]
+        for file in self.ui_files:
+            log.info("UI file replaced and saved in %s", file)
 
     @classmethod
     def from_args(cls, args: SimpleNamespace):
@@ -156,3 +239,23 @@ class BackendArgs:
             default=defaults.opt_timeout,
             metavar="",
         )
+
+        parser.add_argument(
+            "--explicit-show",
+            help="""If set, the UI encoding will only consider atoms that are shown in the domain encoding.
+            Otherwise, all atoms are considered. While this option can improve performance,
+            the user must make sure any predicate used in the UI is shown in the domain encoding.""",
+            action="store_true",
+        )
+
+
+class ExternalType(IntEnum):
+    """
+    Enum class for external types, mimics what will come with clingo 6
+    #TODO update with clingo 6
+    """
+
+    False_ = 2
+    Free = 0
+    Release = 3
+    True_ = 1

@@ -22,13 +22,29 @@
   //let elem_order = $derived(elem.attr("order"));
 
   const Component = $derived(elem.node?.type ? (registry[elem.node.type] ?? Generic) : null);
+  const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 </script>
 
-{#if Component}
-		<Component element={elem} />
-{:else}
-  <div>
-    Unsupported element type: <code>{node?.type}</code>
-    <pre>{JSON.stringify(node, null, 2)}</pre>
-  </div>
-{/if}
+<svelte:boundary>
+    {#if Component}
+            <Component element={elem} />
+    {:else}
+    <div>
+        Unsupported element type: <code>{node?.type}</code>
+        <pre>{JSON.stringify(node, null, 2)}</pre>
+    </div>
+    {/if}
+
+    {#snippet failed(error)}
+        <div role="alert" class="m-2 rounded border border-red-500 p-3 text-red-600">
+            <strong>
+                Could not render <code>{node.type}</code>: {node.id}
+            </strong>
+
+            <details>
+                <summary>Details</summary>
+                    <code>{errorMessage(error)}</code>
+            </details>
+        </div>
+        {/snippet}
+</svelte:boundary>

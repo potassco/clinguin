@@ -30,14 +30,20 @@
 	% Icon shown in the menu bar (optional) lookup options in Lucide Icons documentation: www.lucide.dev/icons
 	% menubar_icon("Menu").
 
+	% Behaviour on narrow windows (optional): icons (default), tray or wrap
+	% menubar_collapse(icons).
+
 	% Show statements for download and save (optional)
 	% show_statements_for_download_and_save("").
 
 	% Hide specific menu bar elements (optional) All included by default
-	% menubar_hide(theme;browse;download;select_solution;clear;restart;stop_browsing).
+	% menubar_hide(theme;browse;download;select_solution;restart;stop_browsing).
 
 	% Browse optimization mode (optional)
 	% browse_opt_mode("optN"). browse_opt_mode("opt").
+
+	% Add your own button (optional): menubar_button(Id, Label, Icon, Operation).
+	% menubar_button(clear, "Clear", "Eraser", clear_assumptions) :- _clinguin_assume(_,_).
 % ---------------------------------------------------
 
 

@@ -25,7 +25,7 @@ Start the server and client together:
 clinguin share --ui-files ui.lp
 ```
 
-Then open [http://0.0.0.0:8001/](http://0.0.0.0:8001/) in your browser.
+Then open [http://127.0.0.1:8001/](http://127.0.0.1:8001/) in your browser.
 
 ## Generated files
 

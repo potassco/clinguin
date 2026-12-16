@@ -5,6 +5,7 @@ Module that contains the UI State class.
 
 import logging
 import os
+import time
 from pathlib import Path
 
 import clorm
@@ -13,7 +14,7 @@ from clingo.symbol import Function, Number, String
 from clorm import Raw
 
 from clinguin.server.ui import Attribute, ClinguinContext, Element, When
-from clinguin.utils.logging import uictl_log
+from clinguin.utils.logging import log_time, uictl_log
 from clinguin.utils.text import image_to_b64, parse_string_with_quotes
 
 log = logging.getLogger(__name__)
@@ -83,7 +84,9 @@ class UIState:
         uictl.add("base", [], "#show elem/3. #show attr/3. #show when/4.")
 
         log.debug(uictl_log('uictl.ground([("base", [])], ClinguinContext())'))
+        start_time = time.time()
         uictl.ground([("base", [])], ClinguinContext())
+        log_time("  Grounding UI control", time.time() - start_time)
         return uictl
 
     def update_ui_state(self):
@@ -95,15 +98,19 @@ class UIState:
 
         defined = False
         log.debug(uictl_log("uictl.solve(yield_=True)"))
+        start_time = time.time()
         with uictl.solve(yield_=True) as result:
             for m in result:
                 model_symbols = m.symbols(shown=True, atoms=True)
                 defined = True
                 break
+        log_time("  Solving UI control", time.time() - start_time)
         if not defined:
             log.error("UI encoding was UNSATISFIABLE")
             raise RuntimeError("UI encoding was UNSATISFIABLE")
+        start_time = time.time()
         self._factbase = clorm.unify(self.__class__.unifiers, model_symbols)
+        log_time("  Unifying factbase", time.time() - start_time)
         # log.debug(uictl_log(". ".join([str(s) for s in model_symbols])))
         # log.debug(uictl_log(self._factbase.asp_str(width=100000, commented=True)))
 

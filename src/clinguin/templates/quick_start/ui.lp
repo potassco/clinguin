@@ -1,8 +1,12 @@
 % ============================================================================
-% # CLINGUIN UI QUICK START
+% # CLINGUIN UI
 %
 % 1. Include the templates you want to use. (all included by default)
-% 2. Customize each enabled template in its own file or just overwrite it here.
+%    Templates included with "#include "clinguin.<template>.lp".
+%    will be replaced by the encodings provided by Clinguin.
+% 2. Customize each enabled template with the provided options.
+% 	 For further customization, you can copy the template into your project,
+% 	 modify it as needed and include it in your project using a normal include.
 % 3. Write your application UI below "APPLICATION UI".
 % ============================================================================
 
@@ -16,20 +20,32 @@
 
 % ### Menu bar
 % Sticky menu bar on top of the application with icon and buttons
-#include "ui-menu-bar.lp".
-	% menubar_title_override("My Application").
-	% menubar_subtitle_override("What this application does").
-	% menubar_icon_override("Menu").
-	show_statements_for_download_and_save("#show sudoku/3.").
+#include "clinguin.ui-menu-bar.lp".
+	% Title shown in the menu bar
+	% menubar_title("Title").
+
+	% Subtitle shown in the menu bar (optional)
+	% menubar_subtitle("What this application does as a subtitle").
+
+	% Icon shown in the menu bar (optional) lookup options in Lucide Icons documentation: www.lucide.dev/icons
+	% menubar_icon("Menu").
+
+	% Show statements for download and save (optional)
+	% show_statements_for_download_and_save("").
+
+	% Hide specific menu bar elements (optional) All included by default
+	% menubar_hide(theme;browse;download;select_solution;clear;restart;stop_browsing).
+
+	% Browse optimization mode (optional)
+	% browse_opt_mode("optN"). browse_opt_mode("opt").
 % ---------------------------------------------------
 
 
 % ### Messages
 % Handles clinguin messages by showing alerts to the user
-#include "ui-messages.lp".
-% #include "ui-messages-toast.lp".   % alternative: messages as toasts
+#include "clinguin.ui-messages.lp".
 
-	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution).
+	% ignore_message_id(download_success;no_optimization;no_more_solutions;no_solution;unsat).
 	% ignore_message_type(info;error;warning;success).
 % ---------------------------------------------------
 
@@ -66,9 +82,4 @@ attr(ui_app, class,
 %
 % Add the elements of your application below and attach top-level content to
 % ui_content.
-%
-% To replace the menu bar defaults from this file, add:
-%     menubar_title_override("My Application").
-%     menubar_subtitle_override("What this application does").
-%     menubar_icon_override("Menu").
 % ============================================================================

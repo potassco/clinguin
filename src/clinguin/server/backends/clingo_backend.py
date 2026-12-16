@@ -6,28 +6,48 @@ Module that contains the ClingoBackend.
 
 import logging
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from clingo import Control, parse_term
+from clingexplaid.preprocessors import (
+    AssumptionPreprocessor,
+    FilterSignature,
+)
+from clingexplaid.unsat import SubsetComputer
+from clingexplaid.unsat.sets import Subset
+from clingo import Control, Symbol, SymbolType, parse_term
 from clingo.script import enable_python
 
 from clinguin.server.data import (
     BackendArgs,
     ClinguinFile,
     ClinguinMessage,
+    ClinguinValueError,
+    DynamicRule,
+    ExternalType,
     OperationRequest,
 )
 from clinguin.server.domain_state import DomainState
-from clinguin.server.json_encoder import JsonEncoder
 from clinguin.server.ui import UIState
-from clinguin.utils.logging import domctl_log
+from clinguin.utils.logging import domctl_log, log_time
 
 # from ....utils.transformer import UsesSignatureTransformer
 
 enable_python()
 # pylint: disable=attribute-defined-outside-init
 log = logging.getLogger(__name__)
+
+
+def parse_function_term(value: str) -> Symbol:
+    try:
+        term = parse_term(value)
+        if term.type != SymbolType.Function:
+            raise ClinguinValueError(f"Expected a symbol of type function, got: {value}")
+        return term
+    except Exception as e:
+        log.error("Failed to parse term input '%s': %s", value, e)
+        raise ClinguinValueError(f"Failed to parse '{value}' as ASP term")
 
 
 class ClingoBackend:
@@ -43,8 +63,9 @@ class ClingoBackend:
         _ctl (Optional[clingo.Control]): Clingo control object for solving `domain-ctl`.
         _ui_state (Optional[UIState]): UIState object managing UI construction.
         _atoms (set[str]): Set of dynamically defined atoms.
+        _rules (dict[str, DynamicRule]): Set of dynamically defined rules.
         _assumptions (set[tuple[str, bool]]): Set of assumptions (atom, boolean).
-        _externals (dict[str, set[str]]): External atoms (true, false, released).
+        _externals (dict[str, ExternalType]): External atoms (true, false, released, free).
         _handler (Optional[clingo.SolveHandle]): Solve handle for browsing.
         _iterator (Optional[Iterator]): Iterator for browsing solutions.
         _model (Optional[list[clingo.Symbol]]): Stores the current model.
@@ -66,7 +87,7 @@ class ClingoBackend:
     _ui_state: Optional[Any]  # UIState class
     _atoms: Set[str]
     _assumptions: Set[Tuple[str, bool]]
-    _externals: Dict[str, Set[str]]
+    _externals: Dict[str, ExternalType]
     _constants: Dict[str, str]
     _files: Dict[str, ClinguinFile]
     _handler: Optional[Any]  # clingo.SolveHandle
@@ -77,6 +98,14 @@ class ClingoBackend:
     _optimal: bool
     _optimizing: bool
     _messages: List[ClinguinMessage]
+    _rules: Dict[str, DynamicRule]
+
+    # _explanation_signatures: Set[Tuple[str, int]]
+    _explanation_mus: Optional[Subset]
+    _assumption_transformer: Optional[AssumptionPreprocessor]
+
+    _auxiliary_symbols: Set[str]
+    _grounded_programs: Set[Tuple[str, Tuple[Symbol, ...]]]
 
     _domain_state_constructors: List[str]
 
@@ -137,6 +166,28 @@ class ClingoBackend:
         The context is used by the frontend to store relevant information about the current state of the operation.
         """
         return self._request_payload.context if self._request_payload else []
+
+    @property
+    def _explanation_on(self) -> bool:
+        """
+        Property to tell if explanations are currently enabled.
+        """
+        return self._assumption_transformer is not None
+
+    # ---------------------------------------------
+    # Request Preparation
+    # ---------------------------------------------
+
+    def _prepare_request(self, request_payload: OperationRequest):
+        """
+        Ran before the execution of a new operation.
+        Sets the request payload.
+
+        Arguments:
+            request_payload: The request payload object
+        """
+        self._request_payload = request_payload
+        self._messages.clear()
 
     # ---------------------------------------------
     # Initialization
@@ -202,7 +253,8 @@ class ClingoBackend:
             _ui_state (Optional[UIState]): A UIState object used to handle the UI construction,
             _atoms (set[str]): Stores dynamically set atoms.
             _assumptions (set[tuple[str, bool]]): Assumptions made during interaction.
-            _externals (dict[str, set[str]]): External atoms set interactively categorized as true, false, or released.
+            _rules (dict[str, DynamicRule]): Rules added during the interaction.
+            _externals (dict[str, ExternalType]): External atoms.
             _handler (Optional[clingo.SolveHandle]): Solve handle when browsing.
             _iterator (Optional[Iterator]): Iterator for browsing solutions.
             _model (Optional[list[clingo.Symbol]]): Stores the last found model.
@@ -211,6 +263,8 @@ class ClingoBackend:
             _optimal (bool): Whether the current solution is optimal.
             _optimizing (bool): Whether the solver is optimizing.
             _messages (list[ClinguinMessage]): Messages to be displayed in the UI.
+            _grounded_programs (set[tuple[str, tuple[clingo.Symbol, ...]]]): Programs that have been grounded.
+            _auxiliary_symbols (set[str]): Auxiliary symbols generated during the interaction.
         """
         # Context: Set by the general handler of requests
         self._request_payload = None
@@ -224,7 +278,8 @@ class ClingoBackend:
         # Atoms and assumptions: Set dynamically in operations during the interaction
         self._atoms = set()
         self._assumptions = set()
-        self._externals = {"true": set(), "false": set(), "released": set()}
+        self._externals = {}
+        self._rules = {}
 
         # Handler and Iterator: Set while browsing in next_solution operation
         self._handler = None
@@ -240,6 +295,13 @@ class ClingoBackend:
         # Messages to be shown in the UI: Set dynamically in operations during the interaction
         self._messages = []
 
+        # Auxiliary symbols: Set dynamically when generating auxiliary symbols
+        self._auxiliary_symbols = set()
+
+        # Explanation
+        self._explanation_mus = None
+        self._assumption_transformer = None
+
     def _init_ctl(self):
         """
         Creates the domain control and loads the domain files.
@@ -247,6 +309,9 @@ class ClingoBackend:
         See Also:
             :func:`~_create_ctl`, :func:`~_load_and_add`
         """
+        # List of programs that have been grounded
+        self._grounded_programs = set()
+
         self._create_ctl()
         self._load_and_add()
 
@@ -277,9 +342,9 @@ class ClingoBackend:
         for f in self._files.values():
             if not f.active:
                 continue
-            if f.uploaded:
+            if f.uploaded and f.content:
                 log.debug(domctl_log(f'domctl.add("base", [], <content of {f.name}>)'))
-                self._ctl.add("base", [], f.content)
+                self._add_prg(f.content)
                 continue
             try:
                 self._load_file(f.path)
@@ -288,8 +353,26 @@ class ClingoBackend:
                 raise
 
         for atom in self._atoms:
-            log.debug(domctl_log('domctl.add("base", [], {str(atom)} + ".")'))
-            self._ctl.add("base", [], str(atom) + ".")
+            self._add_prg(str(atom) + ".")
+
+        for rule in self._rules.values():
+            self._add_prg(rule.prg)
+
+    def _add_prg(self, prg: str, program_name: str = "base", arguments: list[Symbol] = None):
+        """
+        Adds a program to the control object.
+
+        Arguments:
+            prg (str): The program content.
+            program_name (str): The name of the program (default is "base").
+            arguments (list[Symbol], optional): The list of arguments for the program.
+        """
+        log.debug(domctl_log(f'domctl.add("{program_name}", {arguments or []}, {prg})'))
+        if self._explanation_on:
+            self._assumption_transformer.process(prg)
+            return
+
+        self._ctl.add(program_name, arguments or [], prg)
 
     def _load_file(self, f):
         """
@@ -299,6 +382,10 @@ class ClingoBackend:
             f (str): The file path
         """
         log.debug(domctl_log(f"domctl.load({f!s})"))
+        if self._explanation_on:
+            self._assumption_transformer.process_files([str(f)])
+            return
+
         self._ctl.load(str(f))
 
     def _outdate(self):
@@ -311,11 +398,24 @@ class ClingoBackend:
             self._handler = None
         self._iterator = None
         self._model = None
+        self._explanation_mus = None
+        self._assumption_transformer = None
         self._ds_constructor.clear_cache()
 
     # ---------------------------------------------
-    # Setters
+    # Setters and Getters
     # ---------------------------------------------
+
+    def _get_new_auxiliary_symbol(self) -> Symbol:
+        """
+        Generates a new auxiliary symbol.
+
+        Returns:
+            Symbol: The newly generated auxiliary symbol.
+        """
+        s = parse_term(f"aux_{len(self._auxiliary_symbols)}")
+        self._auxiliary_symbols.add(str(s))
+        return s
 
     def _add_message(self, message: ClinguinMessage) -> None:
         """
@@ -327,22 +427,6 @@ class ClingoBackend:
         """
         log.info("Adding message: %s", message)
         self._messages.append(message)
-
-    def _clear_messages(self) -> None:
-        """
-        Clears a messages from the backend's message list.
-
-        """
-        self._messages.clear()
-
-    def _set_request_payload(self, request_payload: OperationRequest):
-        """
-        Sets the request payload. Used by general endpoint handler after a request.
-
-        Arguments:
-            request_payload: The request payload object
-        """
-        self._request_payload = request_payload
 
     def _add_file(self, file: ClinguinFile) -> None:
         """
@@ -394,44 +478,45 @@ class ClingoBackend:
         if predicate_symbol not in self._atoms:
             self._atoms.add(predicate_symbol)
 
-    def _set_external(self, symbol, name):
+    def _load_externals(self):
+        """
+        Loads the externals into the control.
+        This method is called after grounding to ensure that the externals are loaded.
+        """
+        # TODO possible point of performance improvements.
+        for symbol in self._ctl.symbolic_atoms:
+            if symbol.is_external:
+                symbol_str = str(symbol.symbol)
+                log.debug("Setting external symbol found: %s", symbol_str)
+                if symbol_str in self._externals:
+                    self._set_external(symbol.symbol, self._externals[symbol_str])
+                else:
+                    # TODO hopefully in clingo 6 we can access the external value on the control
+                    self._externals[symbol_str] = ExternalType.Free
+
+    def _set_external(self, symbol: Symbol, external_type: ExternalType):
         """
         Sets the external value of a symbol.
 
         Args:
             symbol (clingo.Symbol): The clingo symbol to be set
-            name (str): Either "true", "false" or "release"
+            external_type (ExternalType): The type of the external (True_, False_, Release, Free)
         """
-        name = name.strip('"')
-        if name == "release":
-            log.debug(domctl_log(f"ctl.release_external({symbol})"))
-            self._ctl.release_external(symbol)
-            self._externals["released"].add(symbol)
-
-            if symbol in self._externals["true"]:
-                self._externals["true"].remove(symbol)
-
-            if symbol in self._externals["false"]:
-                self._externals["false"].remove(symbol)
-
-        elif name == "true":
-            log.debug(domctl_log(f"ctl.assign_external({symbol}, True)"))
+        if not str(symbol) in self._externals:
+            log.warning("Symbol %s not found in externals", str(symbol))
+        self._externals[str(symbol)] = external_type
+        if external_type == ExternalType.Free:
+            log.debug(domctl_log(f"assign_external({symbol}, None)"))
+            self._ctl.assign_external(symbol, None)
+        elif external_type == ExternalType.True_:
+            log.debug(domctl_log(f"assign_external({symbol}, True)"))
             self._ctl.assign_external(symbol, True)
-            self._externals["true"].add(symbol)
-
-            if symbol in self._externals["false"]:
-                self._externals["false"].remove(symbol)
-
-        elif name == "false":
-            log.debug(domctl_log(f"ctl.assign_external({symbol}, False)"))
+        elif external_type == ExternalType.False_:
+            log.debug(domctl_log(f"assign_external({symbol}, False)"))
             self._ctl.assign_external(symbol, False)
-            self._externals["false"].add(symbol)
-
-            if symbol in self._externals["true"]:
-                self._externals["true"].remove(symbol)
-
-        else:
-            raise ValueError(f"Invalid external value {name}. Must be true, false or relase")
+        elif external_type == ExternalType.Release:
+            log.debug(domctl_log(f"release_external({symbol})"))
+            self._ctl.release_external(symbol)
 
     def _add_assumption(self, symbol, value="true"):
         """
@@ -439,10 +524,110 @@ class ClingoBackend:
 
         Args:
             symbol (clingo.Symbol): The clingo symbol to be added as a True assumption
-            value (true): The value of the assumption either "true" or "false"
+            value (str or bool): The value of the assumption, either "true"/"false" or True/False
         """
-        bool_val = value == "true"
+        bool_val = value if isinstance(value, bool) else value == "true"
         self._assumptions.add((symbol, bool_val))
+
+    def _add_rule(self, rule: str, incremental: bool = True):
+        """
+        Adds a rule to the control.
+
+        Args:
+            rule (str): The rule to be added
+            incremental (bool): Whether the rule is incremental or not. Incremental will ground only the new rule.
+        """
+        if self._is_browsing:
+            self._outdate()
+        external = self._get_new_auxiliary_symbol()
+        dynamic_rule = DynamicRule(rule, str(external), is_incremental=incremental)
+        self._rules[rule] = dynamic_rule
+        if not incremental:
+            self._init_ctl()
+            self._ground()
+            self._outdate()
+            self._activate_rule(dynamic_rule)
+            return
+        # This might throw redefinition error perhaps we want to handle it differently
+        self._add_prg(dynamic_rule.prg, program_name=dynamic_rule.program_name)
+        self._ground(program=dynamic_rule.program_name)
+        self._activate_rule(dynamic_rule)
+        self._outdate()
+
+    def _deactivate_rule(self, dynamic_rule: DynamicRule):
+        """
+        Deactivates a dynamic rule by setting its auxiliary symbol to False.
+
+        Args:
+            dynamic_rule (DynamicRule): The dynamic rule to be deactivated
+        """
+        if self._is_browsing:
+            self._outdate()
+
+        if dynamic_rule.is_show_statement_signature:
+            raise ValueError("Cannot deactivate a #show statement signature.")
+        external_symbol = parse_term(dynamic_rule.external)
+        self._set_external(external_symbol, ExternalType.False_)
+        dynamic_rule.is_active = False
+
+    def _activate_rule(self, dynamic_rule: DynamicRule):
+        """
+        Activates a dynamic rule by setting its auxiliary symbol to True.
+
+        Args:
+            dynamic_rule (DynamicRule): The dynamic rule to be activated
+        """
+        if self._is_browsing:
+            self._outdate()
+        external_symbol = parse_term(dynamic_rule.external)
+        self._set_external(external_symbol, ExternalType.True_)
+        dynamic_rule.is_active = True
+
+    def _explain(self, assumption_signatures: Sequence[Tuple[str, int]] = None):
+        """
+        Provides an explanation for the current state of the program.
+
+        Notice that facts added as rules will NOT be considered as assumptions even if they match the assumption signatures.
+        Use the add_atom method to add facts that should be considered as assumptions in the explanation process.
+
+        Arguments:
+
+            assumption_signatures (Sequence[Tuple[str, int]], optional): A sequence of predicate signatures to filter assumptions.
+                Each signature is a tuple of predicate name and arity. If None, no filtering is applied and only assumptions added by the user are considered.
+
+        Returns:
+
+            UnsatisfiableSubset: The minimal unsatisfiable subset of assumptions, if any.
+        """
+        current_control = self._ctl
+        current_grounded_programs = self._grounded_programs.copy()
+        assumptions = set(self._assumption_list.copy())
+        if assumption_signatures is not None:
+            log.debug("Filtering assumptions for explanation with signatures: %s", assumption_signatures)
+            self._create_ctl()
+            self._grounded_programs = set()
+            filters = {FilterSignature(s, a) for s, a in assumption_signatures}
+            # pylint: disable=attribute-defined-outside-init
+            self._assumption_transformer = AssumptionPreprocessor(
+                control=self._ctl,
+                filters=filters,
+            )
+            self._load_and_add()
+            self._ground()
+            assumptions = set(assumptions).union(list(self._assumption_transformer.assumptions))
+
+        sc = SubsetComputer(self._ctl, assumptions)
+
+        def set_explanation_core(core) -> None:
+            self._explanation_mus = sc.mus(core)
+
+        result = self._ctl.solve(assumptions=assumptions, on_core=set_explanation_core)
+        if not result.unsatisfiable:
+            raise RuntimeError("Program should be unsatisfiable for this explanation technique.")
+
+        self._ctl = current_control
+        self._grounded_programs = current_grounded_programs
+        return self._explanation_mus
 
     # ---------------------------------------------
     # Solving
@@ -460,7 +645,20 @@ class ClingoBackend:
         arguments = [arguments] if not isinstance(arguments, list) else arguments
         log.debug(domctl_log(f"domctl.ground([({program}, {arguments})])"))
         arguments_symbols = [parse_term(a) for a in arguments]
+        grounded_program = (program, tuple(arguments_symbols))
+        if grounded_program in self._grounded_programs:
+            raise ValueError(f"Program {program} with arguments {arguments_symbols} has already been grounded.")
+
         self._ctl.ground([(program, arguments_symbols)])
+        self._grounded_programs.add(grounded_program)
+        # TODO Maybe there is a better way to do this without iterating all symbols clingo 6 might have one
+        self._load_externals()
+        for rule in self._rules.values():
+            self._add_prg(rule.prg)
+            if rule.is_active:
+                self._activate_rule(rule)
+            else:
+                self._deactivate_rule(rule)
 
     def _prepare(self):
         """
@@ -491,9 +689,13 @@ class ClingoBackend:
         Updates the UI state by calling all domain state methods
         and creating a new control object (ui_control) using the UI files provided
         """
+        start_time = time.time()
         domain_state = self._ds_constructor.get_domain_state()
+        log_time("Getting domain state", time.time() - start_time)
         self._ui_state = UIState(self._args.ui_files, domain_state, self._constants_argument_list)
+        start_time = time.time()
         self._ui_state.update_ui_state()
+        log_time("Updating UI state", time.time() - start_time)
         self._ui_state.replace_images_with_b64()
 
     ########################################################################################################
@@ -508,7 +710,12 @@ class ClingoBackend:
         This method will be automatically called after executing all the operations.
         """
         self._update_ui_state()
-        return JsonEncoder.encode(self._ui_state, self._ds_constructor.get_domain_state_dict())
+
+    def update(self):
+        """
+        Updates the UI by clearing the cache and computing the models again.
+        """
+        self._ds_constructor.clear_cache()
 
     def restart(self):
         """
@@ -529,11 +736,144 @@ class ClingoBackend:
         """
         self._ground(program, arguments)
 
-    def update(self):
+    def set_constant(self, name: str, value: Any):
         """
-        Updates the UI by clearing the cache and computing the models again.
+        Sets a constant value. Will reinitialize the control, ground and set arguments
         """
-        self._ds_constructor.clear_cache()
+        self._set_constant(name, value)
+        self._init_interactive()
+        self._outdate()
+        self._init_ctl()
+        self._ground()
+
+    # ------------- Browsing
+    def next_solution(self, opt_mode=None, opt_timeout=None):
+        """
+        Obtains the next solution. If a no browsing has been started yet, then it calls solve,
+        otherwise it iterates the models in the last call. To keep the atoms shown in the solution, use :func:`~select`.
+
+        Arguments:
+                opt_mode: The clingo optimization mode, bu default is the default_opt_mode in the arguments,
+                            to browse only optimal models use 'optN'
+                opt_timeout: The timeout in seconds to find an optimal solution. If not provided, the default timeout
+                        provided in the command line is used. If no timeout is provided, it will wait until an optimal
+                        solution is found. Otherwise, if the timeout is reached, it will return the current solution
+                        without proving optimality.
+        """
+        opt_timeout = int(opt_timeout) if opt_timeout is not None else None
+        if opt_mode is None:
+            opt_mode = self._args.default_opt_mode
+
+        if self._ctl.configuration.solve.opt_mode != opt_mode:
+            log.debug("Ended browsing since opt mode changed")
+            self._outdate()
+        optimizing = opt_mode in ["optN", "opt"]
+        if not self._iterator:
+            log.debug(domctl_log(f"domctl.configuration.solve.opt_mode = {opt_mode}"))
+            self._ctl.configuration.solve.enum_mode = "auto"
+            self._ctl.configuration.solve.opt_mode = opt_mode
+            self._ctl.configuration.solve.models = 0
+
+            self._prepare()
+            log.debug(domctl_log(f"domctl.solve({[(str(a),b) for a,b in self._assumption_list]}, yield_=True)"))
+            self._handler = self._ctl.solve(self._assumption_list, yield_=True)
+
+            self._iterator = iter(self._handler)
+        try:
+            start = time.time()
+            model = next(self._iterator)
+            self._ds_constructor.clear_cache(["_ds_model"])
+            self._on_model(model)
+            self._model = model.symbols(shown=True, atoms=not self._args.explicit_show, theory=True)
+            while optimizing and not model.optimality_proven:
+                if len(model.cost) == 0:
+                    message = ClinguinMessage(
+                        message_id="no_optimization",
+                        message_type="warning",
+                        title="Browsing Warning",
+                        content="Optimization requested but no optimization statement provided",
+                    )
+                    self._add_message(message)
+
+                    break
+                timeout = opt_timeout if opt_timeout is not None else self._args.opt_timeout
+                if timeout is not None and time.time() - start > timeout:
+                    log.warning(
+                        "Timeout for finding optimal model was reached. Returning model without proving optimality."
+                    )
+                    break
+                log.debug("Skipping non-optimal model!")
+                model = next(self._iterator)
+                self._ds_constructor.clear_cache(["_ds_model"])
+                self._on_model(model)
+
+            self._model = model.symbols(shown=True, atoms=not self._args.explicit_show, theory=True)
+        except StopIteration:
+            if optimizing:
+                m = "No more optimal solutions"
+            else:
+                m = "No more solutions"
+
+            log.info(m)
+            self._outdate()
+            message = ClinguinMessage(
+                message_id="no_more_solutions",
+                message_type="info",
+                title="Browsing Information",
+                content=m,
+            )
+            self._add_message(message)
+
+    def select(self, show_prg: str = ""):
+        """
+        Select the current solution during browsing.
+        All atoms in the solution are added as assumptions in the backend.
+
+        Arguments:
+
+            show_program (str): An optional show program to filter atoms
+
+        """
+        if self._model is None:
+            message = ClinguinMessage(
+                message_id="no_solution",
+                message_type="error",
+                title="No solution",
+                content="There is no solution to be selected.",
+            )
+            self._add_message(message)
+        else:
+            # Here we ignore the external symbols, before we didn't ignore the released ones.
+            symbols_to_ignore = [s for s in self._externals.keys()]
+            symbols_to_ignore += [s for s in self._auxiliary_symbols]
+            if show_prg == "":
+                model = self._model
+            else:
+                model = []
+                ctl = Control(["--warn=none"])
+                try:
+                    ctl.add("base", [], show_prg.strip('"'))
+                except RuntimeError as exc:
+                    raise Exception("Show program can't be parsed. Make sure it is a valid clingo program.") from exc
+                prg = "\n".join([f"{s!s}." for s in self._model])
+                ctl.add("base", [], prg)
+                ctl.ground([("base", [])])
+
+                def add_shown(m):
+                    for s in m.symbols(shown=True):
+                        model.append(s)
+
+                ctl.solve(on_model=add_shown)
+            for s in model:  # pylint: disable=E1133
+                if s not in symbols_to_ignore:
+                    self._add_assumption(s, "true")
+        self._outdate()
+
+    def stop_browsing(self):
+        """
+        Stops the current browsing.
+        """
+        self._outdate()
 
     def download(self, show_prg=None, file_name="clinguin_download.lp"):
         """
@@ -544,7 +884,8 @@ class ClingoBackend:
             file_name (str, optional): The name of the file for the download. Defaults to "clinguin_download.lp".
         """
         if self._model is None:
-            raise RuntimeError("Cant download when there is no model")
+            raise ClinguinValueError("No model selected for download.")
+
         show_prg = show_prg or ""
         prg = "\n".join([f"{s}." for s in self._model])
         ctl = Control()
@@ -571,6 +912,7 @@ class ClingoBackend:
         )
         self._add_message(message)
 
+    # -------------- Atoms
     def clear_atoms(self):
         """
         Removes all atoms and resets the backend.
@@ -589,7 +931,7 @@ class ClingoBackend:
 
             predicate (str): The clingo symbol to be added
         """
-        predicate_symbol = parse_term(predicate)
+        predicate_symbol = parse_function_term(predicate)
         if predicate_symbol not in self._atoms:
             self._add_atom(predicate_symbol)
             self._init_ctl()
@@ -604,13 +946,14 @@ class ClingoBackend:
 
             predicate (str): The clingo symbol to be added
         """
-        predicate_symbol = parse_term(predicate)
+        predicate_symbol = parse_function_term(predicate)
         if predicate_symbol in self._atoms:
             self._atoms.remove(predicate_symbol)
             self._init_ctl()
             self._ground()
             self._outdate()
 
+    # -------------- Files
     def activate_file(self, name):
         """
         Activates an uploaded or configured optional file.
@@ -648,12 +991,19 @@ class ClingoBackend:
         """
         file = self._get_file(name)
         if not file.optional:
-            raise ValueError(f"File {name} is always active")
+            raise ValueError(f"File {name} can't be deactivated")
         if file.active:
             file.active = False
             self._init_ctl()
             self._ground()
             self._outdate()
+
+    def upload_files(self):
+        """
+        Registers the files sent with this request as optional, inactive files.
+        """
+        self._store_request_files()
+        self._outdate()
 
     def remove_file(self, name):
         """
@@ -672,73 +1022,7 @@ class ClingoBackend:
         self._ground()
         self._outdate()
 
-    def next_solution(self, opt_mode="ignore"):
-        """
-        Obtains the next solution. If a no browsing has been started yet, then it calls solve,
-        otherwise it iterates the models in the last call. To keep the atoms shown in the solution, use :func:`~select`.
-
-        Arguments:
-            opt_mode: The clingo optimization mode, bu default is 'ignore', to browse only optimal models use 'optN'
-        """
-        if self._ctl.configuration.solve.opt_mode != opt_mode:
-            log.debug("Ended browsing since opt mode changed")
-            self._outdate()
-        optimizing = opt_mode in ["optN", "opt"]
-        if not self._iterator:
-            log.debug(domctl_log(f"domctl.configuration.solve.opt_mode = {opt_mode}"))
-            self._ctl.configuration.solve.enum_mode = "auto"
-            self._ctl.configuration.solve.opt_mode = opt_mode
-            self._ctl.configuration.solve.models = 0
-
-            self._prepare()
-            log.debug(domctl_log(f"domctl.solve({[(str(a),b) for a,b in self._assumption_list]}, yield_=True)"))
-            self._handler = self._ctl.solve(self._assumption_list, yield_=True)
-
-            self._iterator = iter(self._handler)
-        try:
-            start = time.time()
-            model = next(self._iterator)
-            self._ds_constructor.clear_cache(["_ds_model"])
-            self._on_model(model)
-            self._model = model.symbols(shown=True, atoms=True, theory=True)
-            while optimizing and not model.optimality_proven:
-                if len(model.cost) == 0:
-                    message = ClinguinMessage(
-                        message_id="no_optimization",
-                        message_type="warning",
-                        title="Browsing Warning",
-                        content="Optimization requested but no optimization statement provided",
-                    )
-                    self._add_message(message)
-
-                    break
-                if self._args.opt_timeout is not None and time.time() - start > self._args.opt_timeout:
-                    log.warning(
-                        "Timeout for finding optimal model was reached. Returning model without proving optimality."
-                    )
-                    break
-                log.debug("Skipping non-optimal model!")
-                model = next(self._iterator)
-                self._ds_constructor.clear_cache(["_ds_model"])
-                self._on_model(model)
-
-            self._model = model.symbols(shown=True, atoms=True, theory=True)
-        except StopIteration:
-            if optimizing:
-                m = "No more optimal solutions"
-            else:
-                m = "No more solutions"
-
-            log.info(m)
-            self._outdate()
-            message = ClinguinMessage(
-                message_id="no_more_solutions",
-                message_type="info",
-                title="Browsing Information",
-                content=m,
-            )
-            self._add_message(message)
-
+    # --------------- Assumptions
     def clear_assumptions(self):
         """
         Removes all assumptions.
@@ -764,9 +1048,9 @@ class ClingoBackend:
         Arguments:
 
             atom (str): The clingo symbol to be added as a true assumption
-            value (str): The value of the assumption either "true" or "false"
+            value (str or bool): The value of the assumption, either "true"/"false" or True/False
         """
-        atom_symbol = parse_term(atom)
+        atom_symbol = parse_function_term(atom)
         if atom_symbol not in [a[0] for a in self._assumptions]:
             self._add_assumption(atom_symbol, value)
             self._outdate()
@@ -779,7 +1063,7 @@ class ClingoBackend:
         Arguments:
             atom (str): The clingo symbol to be removed
         """
-        atom_symbol = parse_term(atom)
+        atom_symbol = parse_function_term(atom)
         for a, v in self._assumptions:
             if a == atom_symbol:
                 self._assumptions.remove((a, v))
@@ -800,7 +1084,7 @@ class ClingoBackend:
                 take part of that position. For instance, `person(anna,any)`,
                 will remove all assumptions of atom person, where the first argument is anna.
         """
-        atom_symbol = parse_term(atom)
+        atom_symbol = parse_function_term(atom)
         arity = len(atom_symbol.arguments)
         to_remove = []
         for s, v in self._assumptions:
@@ -816,6 +1100,7 @@ class ClingoBackend:
         if len(to_remove) > 0:
             self._outdate()
 
+    # --------------- Externals
     def set_external(self, atom, value):
         """
         Sets the value of an external. Externals must be defined in the domain files using `#external`.
@@ -826,75 +1111,104 @@ class ClingoBackend:
             atom (str): The clingo symbol to be set
             value (str): The value (release, true or false)
         """
-        symbol = parse_term(atom)
-        name = value
+        symbol = parse_function_term(atom)
+        name = value.strip('"')
+        if name == "release":
+            external_type = ExternalType.Release
+        elif name == "true":
+            external_type = ExternalType.True_
+        elif name == "false":
+            external_type = ExternalType.False_
+        elif name == "free":
+            external_type = ExternalType.Free
+        else:
+            raise ValueError(f"Invalid external value {name}. Must be true, false, release or free")
         self._outdate()
 
-        self._set_external(symbol, name)
+        self._set_external(symbol, external_type)
 
-    def select(self, show_prg: str = ""):
+    # --------------- Rules
+    def add_rule(self, rule, incremental=True):
         """
-        Select the current solution during browsing.
-        All atoms in the solution are added as assumptions in the backend.
+        Adds a dynamic rule to the program. If incremental is True, the rule will be added incrementally.
 
         Arguments:
 
-            show_program (str): An optional show program to filter atoms
-
+            rule (str): The rule to be added
+            incremental (bool): Whether to add the rule incrementally (default: True)
         """
-        if self._model is None:
-            message = ClinguinMessage(
-                message_id="no_solution",
-                message_type="error",
-                title="No solution",
-                content="There is no solution to be selected.",
-            )
-            self._add_message(message)
-        else:
-            symbols_to_ignore = self._externals["true"]
-            symbols_to_ignore.union(self._externals["false"])
-            if show_prg == "":
-                model = self._model
-            else:
-                model = []
-                ctl = Control(["--warn=none"])
-                try:
-                    ctl.add("base", [], show_prg.strip('"'))
-                except RuntimeError as exc:
-                    raise Exception("Show program can't be parsed. Make sure it is a valid clingo program.") from exc
-                prg = "\n".join([f"{s!s}." for s in self._model])
-                ctl.add("base", [], prg)
-                ctl.ground([("base", [])])
+        self._add_rule(rule, incremental)
 
-                def add_shown(m):
-                    for s in m.symbols(shown=True):
-                        model.append(s)
+    def deactivate_rule(self, rule: str):
+        """
+        Deactivates a dynamic rule in the program.
 
-                ctl.solve(on_model=add_shown)
-            for s in model:  # pylint: disable=E1133
-                if s not in symbols_to_ignore:
-                    self._add_assumption(s, "true")
+        Arguments:
+
+            rule (str): The rule to be deactivated
+        """
+        if rule not in self._rules:
+            raise ValueError(f"Rule {rule} not found in the program.")
+
+        self._deactivate_rule(self._rules[rule])
         self._outdate()
 
-    def stop_browsing(self):
+    def activate_rule(self, rule: str):
         """
-        Stops the current browsing.
+        Activates a dynamic rule in the program.
+
+        Arguments:
+
+            rule (str): The rule to be activated
         """
+        if rule not in self._rules:
+            raise ValueError(f"Rule {rule} not found in the program.")
+
+        self._activate_rule(self._rules[rule])
         self._outdate()
 
-    def set_constant(self, name: str, value: Any):
+    def clear_rules(self):
         """
-        Sets a constant value. Will reinitialize the control, ground and set arguments
+        Removes all rules and resets the backend.
+        and finally updates the model and returns the updated gui as a Json structure.
         """
-        self._set_constant(name, value)
-        self._init_interactive()
         self._outdate()
+        self._rules = {}
         self._init_ctl()
         self._ground()
 
-    def upload_files(self):
+    # -------- Explanation
+    def explain(self, assumption_signatures: str = None):
         """
-        Registers the files sent with this request as optional, inactive files.
+        Provides an explanation for the current state of the program.
+
+        Notice that facts added as rules will NOT be considered as assumptions even if they match the assumption signatures.
+        Use the add_atom method to add facts that should be considered as assumptions in the explanation process.
+
+        Arguments:
+
+            assumption_signatures (Sequence[Tuple[str, int]], optional): A sequence of predicate signatures to filter assumptions.
+                Each signature is a tuple of predicate name and arity. If None, no filtering is applied and only assumptions added by the user are considered.
+
+        Returns:
+
+            UnsatisfiableSubset: The minimal unsatisfiable subset of assumptions, if any.
         """
-        self._store_request_files()
-        self._outdate()
+        if assumption_signatures is None:
+            self._explain()
+            return
+        signatures = parse_function_term(assumption_signatures)
+        if signatures.type != SymbolType.Function:
+            raise ValueError("Assumption signatures should be a function, like: ((initial,2),(sudoku,3))")
+        if signatures.name != "":
+            raise ValueError(
+                "Assumption signatures should be a function with an empty name like: ((initial,2),(sudoku,3))"
+            )
+        try:
+            parsed_signatures = [(arg.arguments[0].name, arg.arguments[1].number) for arg in signatures.arguments]
+            self._explain(parsed_signatures)
+        except Exception as e:
+            raise ValueError(
+                "Invalid assumption signatures format expected a tuple of tuples ((name, arity), ...), where name is a constant and arity an integer "
+                + str(assumption_signatures)
+            ) from e

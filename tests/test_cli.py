@@ -4,6 +4,7 @@ Test the CLI commands and ensure they run without crashing.
 
 import subprocess
 import sys
+
 import pytest
 
 
@@ -25,8 +26,8 @@ def run_cli_command(*args: str, timeout: int = 5) -> tuple[str, str, int]:
 @pytest.mark.parametrize(
     "command",
     [
-        ["server", "--port", "9000"],
-        ["client", "--port", "8001"],
+        ["server", "--server-port", "9000"],
+        ["client", "--client-port", "8001"],
     ],
 )
 def test_cli_runs_without_errors(command: list[str]):

@@ -3,13 +3,14 @@
  *
  * Every component receives a ClinguinNode and uses FrontendElement to extract:
  *   - attr(key): reads an attribute value from the node by key
- *   - actions: a DOM-ready event handler map built from the node's when/4 entries
+ *   - actions: DOM event handlers from when/4; mount actions run from Svelte's onMount
  *
  */
 
 import { getAttr } from '$lib/utils';
 import type { ClinguinNode } from '$lib/types';
 import { appContext } from '$lib/context.svelte';
+import { toast } from 'svelte-sonner';
 import type { HTMLAttributes } from 'svelte/elements';
 import { toPascalCase } from '$lib/resolveComponent';
 
@@ -38,17 +39,45 @@ export class FrontendElement {
 		 */
 
 		const whens = this.node.when ?? [];
-		const events = [...new Set(whens.map((w) => w.event))];
+		const events = [
+			...new Set(whens.filter((w) => !['update'].includes(w.event)).map((w) => w.event))
+		];
 
 		this.actions = Object.fromEntries(
 			events.map((event) => [
 				event.includes('_') ? `on${toPascalCase(event)}` : `on${event}`,
 				async (arg: unknown) => {
+
 					const e = arg instanceof Event ? arg : undefined;
 					const value = e ? undefined : arg;
 					if (e?.type === 'submit') {
 						e.preventDefault();
-						await appContext.addFormContext(e.target as HTMLFormElement, (e as SubmitEvent).submitter);
+						const form = e.target;
+						if (!(form instanceof HTMLFormElement)) return;
+
+						const controls = Array.from(form.elements).filter(
+							(control): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+								control instanceof HTMLInputElement ||
+								control instanceof HTMLSelectElement ||
+								control instanceof HTMLTextAreaElement
+						);
+						for (const control of controls) {
+							control.removeAttribute('aria-invalid');
+						}
+						if (!form.checkValidity()) {
+							const firstInvalid = controls.find((control) => !control.validity.valid);
+							if (firstInvalid) {
+								firstInvalid.setAttribute('aria-invalid', 'true');
+
+								firstInvalid.focus();
+								const label = firstInvalid.labels?.[0]?.textContent?.trim();
+								const fieldName = label || firstInvalid.name || firstInvalid.id || 'Field';
+								toast.warning(`${firstInvalid.validationMessage}`);
+							}
+							return;
+						}
+
+						await appContext.addFormContext(form, (e as SubmitEvent).submitter);
 					}
 					for (const w of whens.filter((w) => w.event === event).sort((a, b) => Number(a.action === 'call') - Number(b.action === 'call'))) {
 						await appContext.handleWhen(w, e, value);
@@ -58,6 +87,8 @@ export class FrontendElement {
 
 		);
 	}
+
+
 	/**
 	 * Reads an attribute value from the node by key.
 	 * Returns fallback (default: '') if the key is not found.
@@ -81,7 +112,7 @@ export class FrontendElement {
 		const result: Partial<T> = {};
 		const attrs = this.node.attributes ?? [];
 		const keysToCheck = keys.length > 0 ? keys
-		: attrs.map((a) => a.key as keyof T).filter((k) => !CLINGUIN_ATTRS.has(k as string));
+			: attrs.map((a) => a.key as keyof T).filter((k) => !CLINGUIN_ATTRS.has(k as string));
 
 		for (const key of keysToCheck) {
 			const value = getAttr(this.node, key as string);

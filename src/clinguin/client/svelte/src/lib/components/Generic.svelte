@@ -20,6 +20,9 @@
   );
   const text = $derived(element.attr("text") || element.attr("content"));
   const children = $derived(sortedChildren(element.node.children ?? []));
+  const hasSubmitAction = $derived(
+    (element.node.when ?? []).some((when) => when.event === "submit"),
+  );
 </script>
 
 {#snippet content()}
@@ -36,6 +39,15 @@
   <Component id={element.node.id} {...element.get_html()} {...element.actions}>
     {@render content()}
   </Component>
+{:else if isNative === "form"}
+  <form
+    id={element.node.id}
+    {...element.get_html()}
+    novalidate={hasSubmitAction}
+    {...element.actions}
+  >
+    {@render content()}
+  </form>
 {:else if isNative}
   <svelte:element
     this={isNative}

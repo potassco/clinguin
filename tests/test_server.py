@@ -2,19 +2,18 @@
 
 # pylint: disable=redefined-outer-name
 
-import atexit
 import asyncio
+import atexit
 import json
+import logging
 import multiprocessing
 import os
 import signal
 import sys
 import time
-from types import SimpleNamespace
-from typing import Generator
+from collections.abc import Generator
 from pathlib import Path
-
-import logging
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -48,7 +47,6 @@ def start_server():  # nocoverage
 
     # Handle termination signals (SIGTERM, SIGINT)
     def handle_signal(signum: int, _: None) -> None:
-        print(f"Received signal: {signum}")
         stop_coverage()
         sys.exit(0)
 
@@ -65,6 +63,7 @@ def start_server():  # nocoverage
             port=8000,
             host="127.0.0.1",
             log_level=logging.INFO,
+            include_ds_in_response=True,
         )
         server.run()
     finally:
@@ -90,6 +89,22 @@ def client() -> Generator[httpx.Client, None, None]:
         yield client
 
 
+@pytest.fixture
+def server_factory(monkeypatch):
+    """Create initialized server instances without generating CSS."""
+    monkeypatch.setattr(
+        "clinguin.server.server.generate_tailwind_css",
+        lambda ui_files: None,
+    )
+
+    def create_server(**kwargs):
+        kwargs.setdefault("backend_class", ClingoBackend)
+        kwargs.setdefault("backend_args", SimpleNamespace(ui_files=[]))
+        return Server(**kwargs)
+
+    return create_server
+
+
 @pytest.mark.asyncio
 async def test_info_endpoint():  # pylint: disable=unused-argument
     """Test the /info endpoint."""
@@ -111,6 +126,7 @@ async def test_info_endpoint():  # pylint: disable=unused-argument
             assert response.status_code == 200
             assert data["status"] == "running"
             assert data["version"] == 1
+            assert data["css_version"] == 1
             assert data["active_sessions"] == 1
             assert "ui" in data
             assert data["ui"]["id"] == "root"
@@ -127,6 +143,74 @@ async def test_info_endpoint():  # pylint: disable=unused-argument
             assert "_ds_opt" in data["ds"]
             assert "_ds_unsat" in data["ds"]
             assert "_ds_assume" in data["ds"]
+
+
+def test_ui_file_change_rebuilds_css(monkeypatch, server_factory):
+    generated_for = []
+    server_instance = server_factory(backend_args=SimpleNamespace(ui_files=["ui.lp"]))
+
+    monkeypatch.setattr(
+        "clinguin.server.server.generate_tailwind_css",
+        lambda ui_files: generated_for.append(ui_files),
+    )
+
+    server_instance._ui_files_changed({Path("ui.lp")})
+
+    assert generated_for == [["ui.lp"]]
+    assert server_instance.css_version == 2
+
+
+def test_backend_versions_and_cached_responses_follow_backend_scope(server_factory):
+    server_instance = server_factory(multi=True)
+
+    session_a_response = {"ui": {"id": "a"}}
+    session_b_response = {"ui": {"id": "b"}}
+    server_instance._cache_response("session-a", session_a_response)
+    server_instance._cache_response("session-b", session_b_response)
+
+    assert server_instance._get_version("session-a") == 1
+    assert server_instance._advance_version("session-a") == 2
+    assert server_instance._get_version("session-b") == 1
+    assert server_instance._get_cached_response("session-a") is session_a_response
+    assert server_instance._get_cached_response("session-b") is session_b_response
+
+    server_instance._invalidate_cached_response("session-a")
+    assert server_instance._get_cached_response("session-a") is None
+    assert server_instance._get_cached_response("session-b") is session_b_response
+
+
+@pytest.mark.asyncio
+async def test_info_reuses_cached_ui_until_backend_version_changes(server_factory):
+    class FakeUIState:
+        def get_elements(self):
+            return []
+
+        def get_attributes_grouped(self):
+            return []
+
+        def get_whens_grouped(self):
+            return []
+
+    class FakeBackend:
+        def __init__(self):
+            self._ui_state = FakeUIState()
+            self.get_calls = 0
+
+        def get(self):
+            self.get_calls += 1
+
+    server_instance = server_factory()
+    server_instance.backend = FakeBackend()
+    request = SimpleNamespace(headers={"session-id": "session"})
+
+    await server_instance.get_info(request)
+    await server_instance.get_info(request)
+    assert server_instance.backend.get_calls == 1
+
+    server_instance._advance_version("session")
+    server_instance._invalidate_cached_response("session")
+    await server_instance.get_info(request)
+    assert server_instance.backend.get_calls == 2
 
 
 # def test_info_endpoint(server, client):  # pylint: disable=unused-argument

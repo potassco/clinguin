@@ -3,7 +3,7 @@
   import Renderer from "$lib/Renderer.svelte";
   import { Toaster } from "$lib/components/ui/sonner";
   import Spinner from "$lib/components/custom/internal/Spinner.svelte";
-  import ErrorPage from "$lib/components/custom/internal/ErrorPage.svelte";
+  import ErrorDialog from "$lib/components/custom/internal/ErrorDialog.svelte";
   import Inspector from "$lib/components/custom/internal/Inspector.svelte";
 </script>
 
@@ -20,15 +20,19 @@
         </div>
       {/if}
     {:catch err}
-      <ErrorPage
+      <ErrorDialog
+        title="Error"
         code={500}
-        title="Connection Error"
-        message={`Failed to connect to the server. \n\n${String(err.message ?? err)}`}
+        message={`Failed to connect to the server.\n\n${String(err.message ?? err)}`}
       />
     {/await}
 
     {#if appContext.error}
-      <ErrorPage {...appContext.error} />
+      <ErrorDialog
+        title={appContext.error.title}
+        code={appContext.error.code}
+        message={appContext.error.message}
+      />
     {:else if appContext.ui}
       <Renderer node={appContext.ui} />
     {/if}

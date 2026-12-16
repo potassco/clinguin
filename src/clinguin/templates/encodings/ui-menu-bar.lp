@@ -9,33 +9,107 @@
 %     menubar_center
 %     menubar_right   - buttons and menus
 %
-% Edit "CUSTOMIZATION" below for visual changes.
-% Application code in ui.lp can override the default identity with:
+% Options (all optional, write them in ui.lp):
 %     menubar_title("My title").
-%     menubar_subtitle("My subtitle").
-%     menubar_icon("My icon").
-% Optional elements are available at the end.
+%     menubar_subtitle("My subtitle").          hidden on small screens
+%     menubar_icon("My icon").                  Lucide icon name
+%     menubar_collapse(icons).                  narrow window: icons only, label as tooltip (default)
+%     menubar_collapse(tray).                   narrow window: buttons move into a "..." menu
+%     menubar_collapse(wrap).                   narrow window: buttons wrap onto a second row
+%     menubar_hide(Id).                         hide a built-in button: browse, select_solution,
+%                                               stop_browsing, download, restart, theme
+%     show_statements_for_download_and_save("#show p/1.").   atoms kept by "Select solution" and "Download"
+%     browse_opt_mode("optN").                  optimization mode used by "Browse"
+%
+% Add a button:
+%     menubar_button(Id, Label, Icon, Operation).
+%     menubar_button_variant(Id, "destructive").    optional, default "outline"
+%     menubar_button_order(Id, N).                  optional, default 50
+% Destructive buttons are grouped on the right, all others on the left.
+% Example:
+%     menubar_button(clear, "Clear", "Eraser", clear_assumptions) :- _clinguin_assume(_,_).
+%
+% Own elements in menubar_right need an order: buttons 1-2, tray 50, theme toggle 100.
+% The narrow-window breakpoint is @3xl (48rem of the bar's own width).
 % ============================================================================
 
 
 % ============================================================================
 % CUSTOMIZATION
 %
-% These defaults make the template work without application-specific code.
-% Applications should normally use the override facts documented above.
-% Comment out a menubar_show/1 fact to hide the corresponding element.
+% Declares the options documented above, so they can be left out in ui.lp.
 % ============================================================================
 
 #defined menubar_title/1.
 #defined menubar_subtitle/1.
 #defined menubar_icon/1.
 #defined menubar_hide/1.
+#defined menubar_collapse/1.
+#defined show_statements_for_download_and_save/1.
+#defined browse_opt_mode/1.
+#defined menubar_button/4.
+#defined menubar_button_variant/2.
+#defined menubar_button_order/2.
 
-menubar_title(Title) :- menubar_title(Title).
 
-menubar_subtitle(Subtitle) :- menubar_subtitle(Subtitle).
+% ============================================================================
+% BUILT-IN BUTTONS
+% ============================================================================
 
-menubar_icon(Icon) :- menubar_icon(Icon).
+menubar_button(select_solution, "Select solution", "MousePointerClick", select) :-
+    _clinguin_browsing, not show_statements_for_download_and_save(_).
+menubar_button(select_solution, "Select solution", "MousePointerClick", select(S)) :-
+    _clinguin_browsing, show_statements_for_download_and_save(S).
+
+menubar_button(download, "Download", "Download", download) :-
+    not show_statements_for_download_and_save(_).
+menubar_button(download, "Download", "Download", download(S)) :-
+    show_statements_for_download_and_save(S).
+
+menubar_button(browse, "Browse",        "Play",        Op) :- not _clinguin_browsing, menubar_browse_op(Op).
+menubar_button(browse, "Next solution", "SkipForward", Op) :- _clinguin_browsing, menubar_browse_op(Op).
+
+menubar_button(stop_browsing, "Stop browsing", "Square", stop_browsing) :- _clinguin_browsing.
+
+menubar_button(restart, "Restart", "RotateCcw", restart).
+
+menubar_browse_op(next_solution(O)) :- browse_opt_mode(O).
+menubar_browse_op(next_solution)    :- not browse_opt_mode(_).
+
+menubar_button_order(select_solution, 1).
+menubar_button_order(download, 2).
+menubar_button_order(browse, 3).
+menubar_button_order(stop_browsing, 4).
+menubar_button_order(restart, 90).
+
+menubar_button_variant(stop_browsing, "destructive").
+menubar_button_variant(restart, "destructive").
+
+% Browsing makes no sense while the current choices are unsatisfiable.
+menubar_hide(browse;select_solution;stop_browsing) :- _clinguin_unsat.
+
+
+% ============================================================================
+% RESOLVED BUTTONS (defaults applied)
+% ============================================================================
+
+menubar_mode(M)     :- menubar_collapse(M).
+menubar_mode(icons) :- not menubar_collapse(_).
+
+menubar_shown(A, L, I, Op) :- menubar_button(A, L, I, Op), not menubar_hide(A).
+menubar_shown(A) :- menubar_shown(A, _, _, _).
+
+menubar_variant(A, V)         :- menubar_shown(A), menubar_button_variant(A, V).
+menubar_variant(A, "outline") :- menubar_shown(A), not menubar_button_variant(A, _).
+
+menubar_order(A, O)  :- menubar_shown(A), menubar_button_order(A, O).
+menubar_order(A, 50) :- menubar_shown(A), not menubar_button_order(A, _).
+
+menubar_group(A, danger) :- menubar_variant(A, "destructive").
+menubar_group(A, main)   :- menubar_variant(A, V), V != "destructive".
+
+menubar_group_order(main, 1).
+menubar_group_order(danger, 2).
 
 
 % ============================================================================
@@ -56,18 +130,22 @@ attr(menubar, class,
      "bg-background/95";
      "text-foreground";
      "shadow-sm";
-     "backdrop-blur")).
+     "backdrop-blur";
+     "@container/menubar")).
 
     elem(menubar_inner, div, menubar).
     attr(menubar_inner, class,
         ("mx-auto";
          "flex";
-         "h-14";
+         "flex-wrap";
+         "min-h-14";
          "w-full";
          "max-w-screen-2xl";
          "items-center";
-         "gap-3";
+         "gap-x-3";
+         "gap-y-2";
          "px-4";
+         "py-2";
          "sm:px-6")).
     attr(menubar_inner, order, 1).
 
@@ -148,8 +226,8 @@ attr(menubar, class,
         elem(menubar_right, div, menubar_inner).
         attr(menubar_right, class,
             ("flex";
-             "min-w-0";
-             "flex-1";
+             "ml-auto";
+             "flex-wrap";
              "items-center";
              "justify-end";
              "gap-2")).
@@ -158,76 +236,66 @@ attr(menubar, class,
             elem(menubar_theme, theme_toggle, menubar_right) :-
                 not menubar_hide(theme).
             attr(menubar_theme, variant, "ghost").
-            attr(menubar_theme, size, "icon").
+            attr(menubar_theme, size, "icon-sm").
             attr(menubar_theme, order, 100).
 
 % ============================================================================
-% OPTIONAL ELEMENTS
+% RENDER: BUTTONS
 % ============================================================================
 
+elem(menubar_group(G), button_group, menubar_right) :- menubar_group(_, G).
+attr(menubar_group(G), order, GO) :- menubar_group(_, G), menubar_group_order(G, GO).
+attr(menubar_group(G), class, ("hidden"; "@3xl/menubar:flex")) :-
+    menubar_mode(tray), menubar_group(_, G).
 
-% -----------------------------------------------------------------------------
-% SOLVER ACTIONS
-% Edit or remove their when/4 atoms as needed.
-% -----------------------------------------------------------------------------
+elem(menubar_btn(A), button, menubar_group(G)) :- menubar_group(A, G).
+attr(menubar_btn(A), order, O)   :- menubar_order(A, O).
+attr(menubar_btn(A), variant, V) :- menubar_variant(A, V).
+attr(menubar_btn(A), size, "sm") :- menubar_shown(A).
+attr(menubar_btn(A), title, L)   :- menubar_shown(A, L, _, _).
+when(menubar_btn(A), click, call, Op) :- menubar_shown(A, _, _, Op).
 
+    elem(menubar_btn_icon(A), icon, menubar_btn(A)) :- menubar_shown(A).
+    attr(menubar_btn_icon(A), icon, I) :- menubar_shown(A, _, I, _).
+    attr(menubar_btn_icon(A), order, 1) :- menubar_shown(A).
 
-elem(menubar_main_buttons, button_group, menubar_right).
-attr(menubar_main_buttons, order, 1).
-    elem(menubar_next_button, button, menubar_main_buttons):- not menubar_hide(browse).
-    attr(menubar_next_button, text, "Browse"):- not _clinguin_browsing.
-    attr(menubar_next_button, text, "Next solution"):-_clinguin_browsing.
-    attr(menubar_next_button, variant, "outline").
-    attr(menubar_next_button, size, "xs").
-    attr(menubar_next_button, order, 3).
-    when(menubar_next_button, click, call, next_solution(O)):-browse_opt_mode(O).
-    when(menubar_next_button, click, call, next_solution):-not browse_opt_mode(_).
-        elem(menubar_next_button_icon, icon, menubar_next_button).
-        attr(menubar_next_button_icon, icon, "Play"):- not _clinguin_browsing.
-        attr(menubar_next_button_icon, icon, "SkipForward"):-_clinguin_browsing.
-
-    elem(menubar_download_button, button, menubar_main_buttons):- not menubar_hide(download).
-    attr(menubar_download_button, text, "Download").
-    attr(menubar_download_button, variant, "outline").
-    attr(menubar_download_button, size, "xs").
-    attr(menubar_download_button, order, 2).
-    when(menubar_download_button, click, call, download):- not show_statements_for_download_and_save(_).
-    when(menubar_download_button, click, call, download(S)):- show_statements_for_download_and_save(S).
-        elem(menubar_download_button_icon, icon, menubar_download_button).
-        attr(menubar_download_button_icon, icon, "Download").
+    elem(menubar_btn_label(A), span, menubar_btn(A)) :- menubar_shown(A).
+    attr(menubar_btn_label(A), text, L) :- menubar_shown(A, L, _, _).
+    attr(menubar_btn_label(A), order, 2) :- menubar_shown(A).
+    attr(menubar_btn_label(A), class, ("hidden"; "@3xl/menubar:inline")) :-
+        menubar_mode(icons), menubar_shown(A).
 
 
-    elem(menubar_select_solution, button, menubar_main_buttons):- not menubar_hide(select_solution), _clinguin_browsing.
-    attr(menubar_select_solution, text, "Select solution").
-    attr(menubar_select_solution, variant, "outline").
-    attr(menubar_select_solution, size, "xs").
-    attr(menubar_select_solution, order, 1).
-    when(menubar_select_solution, click, call, select):-not show_statements_for_download_and_save(_).
-    when(menubar_select_solution, click, call, select(S)):- show_statements_for_download_and_save(S).
-        elem(menubar_select_solution_icon, icon, menubar_select_solution).
-        attr(menubar_select_solution_icon, icon, "MousePointerClick").
+% ============================================================================
+% RENDER: TRAY (tray mode, narrow window only)
+% ============================================================================
 
-elem(menubar_danger_buttons, button_group, menubar_right).
-attr(menubar_danger_buttons, order, 2).
+elem(menubar_tray, dropdown_menu, menubar_right) :- menubar_mode(tray).
+attr(menubar_tray, order, 50) :- menubar_mode(tray).
 
+    elem(menubar_tray_trigger, dropdown_menu(trigger), menubar_tray) :- menubar_mode(tray).
+    attr(menubar_tray_trigger, title, "More actions") :- menubar_mode(tray).
+    attr(menubar_tray_trigger, class,
+        ("inline-flex"; "size-8"; "items-center"; "justify-center"; "rounded-md";
+         "border"; "bg-background"; "shadow-xs"; "hover:bg-muted";
+         "@3xl/menubar:hidden")) :- menubar_mode(tray).
 
+        elem(menubar_tray_trigger_icon, icon, menubar_tray_trigger) :- menubar_mode(tray).
+        attr(menubar_tray_trigger_icon, icon, "Ellipsis") :- menubar_mode(tray).
 
-    elem(menubar_restart_button, button, menubar_danger_buttons):- not menubar_hide(restart).
-    attr(menubar_restart_button, text, "Restart").
-    attr(menubar_restart_button, variant, "destructive").
-    attr(menubar_restart_button, size, "xs").
-    attr(menubar_restart_button, order, 2).
-    when(menubar_restart_button, click, call, restart).
+    elem(menubar_tray_content, dropdown_menu(content), menubar_tray) :- menubar_mode(tray).
+    attr(menubar_tray_content, align, "end") :- menubar_mode(tray).
 
-        elem(menubar_restart_button_icon, icon, menubar_restart_button).
-        attr(menubar_restart_button_icon, icon, "RotateCcw").
+        elem(menubar_tray_item(A), dropdown_menu(item), menubar_tray_content) :-
+            menubar_mode(tray), menubar_shown(A).
+        attr(menubar_tray_item(A), order, GO*100+O) :-
+            menubar_mode(tray), menubar_group(A, G), menubar_group_order(G, GO), menubar_order(A, O).
+        attr(menubar_tray_item(A), text, L) :-
+            menubar_mode(tray), menubar_shown(A, L, _, _).
+        when(menubar_tray_item(A), click, call, Op) :-
+            menubar_mode(tray), menubar_shown(A, _, _, Op).
 
-    elem(menubar_stop_browsing_button, button, menubar_main_buttons):- not menubar_hide(stop_browsing), _clinguin_browsing.
-    attr(menubar_stop_browsing_button, text, "Stop browsing").
-    attr(menubar_stop_browsing_button, variant, "destructive").
-    attr(menubar_stop_browsing_button, size, "xs").
-    attr(menubar_stop_browsing_button, order, 3).
-    when(menubar_stop_browsing_button, click, call, stop_browsing).
-
-        elem(menubar_stop_browsing_button_icon, icon, menubar_stop_browsing_button).
-        attr(menubar_stop_browsing_button_icon, icon, "Square").
+            elem(menubar_tray_item_icon(A), icon, menubar_tray_item(A)) :-
+                menubar_mode(tray), menubar_shown(A).
+            attr(menubar_tray_item_icon(A), icon, I) :-
+                menubar_mode(tray), menubar_shown(A, _, I, _).

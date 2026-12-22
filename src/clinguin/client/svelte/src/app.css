@@ -34,6 +34,10 @@ h6 {
   outline-offset: -2px;
 }
 
+@layer base {
+  [draggable="true"] { cursor: grab; }
+}
+
 @theme inline {
   --font-sans: var(--font-primary);
   --color-sidebar-ring: var(--sidebar-ring);

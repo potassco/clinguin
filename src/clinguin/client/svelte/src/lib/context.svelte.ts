@@ -44,6 +44,20 @@ class AppContext {
     this.context.length = 0;
   };
 
+
+  drops: ClinguinWhen[] = [];
+
+  handleDrag = async (e: DragEvent): Promise<void> => {
+	for (let el = e.target as Element | null; el; el = el.parentElement) {
+		const whens = this.drops.filter((w) => w.event === `drop(${el.id})`);
+		if (!whens.length) continue;
+		e.preventDefault();
+		if (e.type === 'drop') for (const w of whens) await this.handleWhen(w);
+		return;
+	}
+  };
+
+
   addFormContext = async (
     form: HTMLFormElement,
     submitter?: HTMLElement | null
@@ -157,6 +171,7 @@ class AppContext {
       this.ui = data.ui ?? null;
       this.ds = data.ds ?? null;
       this.clearContext();
+	  this.drops = [];
       this.files = {};
       if (this.ui === null) {
         this.error = { code: 500, title: 'Server error', message: 'Unexpected response format. Expected ui field.' };

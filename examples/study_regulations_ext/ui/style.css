@@ -1,0 +1,31 @@
+:root {
+  --background: oklch(0.97 0.006 255);   /* page: faint cool grey */
+  --card:       oklch(1 0 0);            /* cards: white, sit on top */
+  --popover:    oklch(1 0 0);
+  --muted:      oklch(0.95 0.008 255);
+  --border:     oklch(0.91 0.01 255);
+}
+html.dark {
+  --background: oklch(0.18 0.01 260);    /* page: darkest */
+  --card:       oklch(0.225 0.01 260);   /* cards: lighter = raised */
+  --popover:    oklch(0.25 0.01 260);    /* menus/dialogs: lighter still */
+  --muted:      oklch(0.27 0.01 260);
+  --border:     oklch(1 0 0 / 10%);
+}
+
+.credit-progress {
+  appearance: none;
+  width: 100%;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: var(--muted);
+  --fill: var(--primary);
+}
+.credit-progress.is-met           { --fill: oklch(59.6% 0.145 163.2); }
+html.dark .credit-progress.is-met { --fill: oklch(69.6% 0.17 162.5); }
+
+.credit-progress::-webkit-progress-bar   { background: var(--muted); }
+.credit-progress::-webkit-progress-value { background: var(--fill); border-radius: 9999px; }
+.credit-progress::-moz-progress-bar      { background: var(--fill); border-radius: 9999px; }

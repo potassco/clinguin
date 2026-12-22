@@ -153,3 +153,10 @@ attr(btn(O, take), disabled, true) :- shows(O, take), not _any(take(O)).
 when(btn(O, take), click, call, add_assumption(take(O), true)) :- shows(O, take), _any(take(O)).
 when(btn(O, exclude), click, call, add_assumption(take(O), false)) :- shows(O, exclude).
 when(btn(O, reset), click, call, remove_assumption(take(O))) :- shows(O, reset).
+
+
+
+% Drag and drop
+when(item(O), drop(column(taken)), call, add_assumption(take(O), true)) :- shows(O, take), _any(take(O)).
+when(item(O), drop(column(not_available)), call, add_assumption(take(O), false)) :- shows(O, exclude).
+when(item(O), drop(column(available)), call, remove_assumption(take(O))) :- shows(O, reset).

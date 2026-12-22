@@ -7,6 +7,12 @@
   import Inspector from "$lib/components/custom/internal/Inspector.svelte";
 </script>
 
+<svelte:window
+	ondragover={appContext.handleDrag}
+	ondrop={appContext.handleDrag}
+	ondragend={() => (appContext.drops = [])}
+/>
+
 <div class="flex min-h-screen">
   <main class="min-w-0 flex-1 overflow-x-auto">
     {#await appContext.connectionPromise}

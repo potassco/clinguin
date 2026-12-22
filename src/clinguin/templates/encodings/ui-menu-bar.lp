@@ -91,7 +91,6 @@ attr(menubar, class,
             attr(menubar_title_icon, icon, Icon) :-
                 menubar_icon(Icon).
             attr(menubar_title_icon, icon_size, "size-5").
-            attr(menubar_title_icon, class, "text-primary").
             attr(menubar_title_icon, order, 1).
 
             elem(menubar_heading, div, menubar_left).

@@ -39,6 +39,7 @@ class Client:
         assets: str | None = None,
         log_level: int | None = None,
         open: bool = False,
+        inspect: bool = False,
     ):
         """
         Initialize the client.
@@ -52,11 +53,13 @@ class Client:
             assets (str | None): Path to a directory of static assets.
             log_level (int): Log level for the client.
             open (bool): Whether to open the client in the default web browser after starting.
+            inspect (bool): Whether to enable the built-in browser UI inspector.
         """
         self.port = port
         self.host = host
         self.server_url = server_url.rstrip("/")
         self.open = open
+        self.inspect = inspect
 
         if os.path.exists(os.path.dirname(__file__)):
             # Development mode (running from source)
@@ -141,6 +144,11 @@ class Client:
                 )
         except httpx.HTTPError as exc:
             return self._proxy_error_response(exc)
+
+        if upstream.status_code == 200:
+            info = upstream.json()
+            info["features"] = {"inspector": self.inspect}
+            return JSONResponse(content=info)
 
         return Response(
             content=upstream.content,

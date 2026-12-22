@@ -13,14 +13,7 @@ from typing import Any, Callable, Union
 
 import uvicorn
 from clingo import Function, SymbolType, parse_term
-from fastapi import (
-    FastAPI,
-    HTTPException,
-    Request,
-    Response,
-    WebSocket,
-    WebSocketDisconnect,
-)
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -46,7 +39,6 @@ class Server:
         port: int = 8000,
         host: str = "127.0.0.1",
         multi: bool = False,
-        inspect: bool = False,
         log_level: int | None = None,
         include_ds_in_response: bool = False,
     ):
@@ -66,7 +58,6 @@ class Server:
         self.port = port
         self.host = host
         self.multi = multi
-        self.inspect = inspect
         self.include_ds_in_response = include_ds_in_response
         self.css_version = 1
         self._ui_file_watcher: FileWatcher | None = None
@@ -212,9 +203,6 @@ class Server:
             "version": self._get_version(session),
             "css_version": self.css_version,
             "active_sessions": len(self.sessions),
-            "features": {
-                "inspector": self.inspect,
-            },
         }
 
         try:

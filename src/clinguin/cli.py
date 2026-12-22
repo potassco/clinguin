@@ -41,7 +41,6 @@ def main() -> None:
             port=args.server_port,
             host=args.server_host,
             multi=args.multi,
-            inspect=args.inspect,
             include_ds_in_response=args.include_ds_in_response,
         )
         server.run()
@@ -54,6 +53,7 @@ def main() -> None:
             theme=args.theme,
             assets=args.assets,
             open=args.open,
+            inspect=args.inspect,
         )
         client.run()
     elif args.command == "share":
@@ -64,7 +64,6 @@ def main() -> None:
             port=args.server_port,
             host=args.server_host,
             multi=args.multi,
-            inspect=args.inspect,
             include_ds_in_response=args.include_ds_in_response,
         )
         client = Client(
@@ -75,6 +74,7 @@ def main() -> None:
             theme=args.theme,
             assets=args.assets,
             open=args.open,
+            inspect=args.inspect,
         )
 
         server_thread = threading.Thread(target=server.run, name="clinguin-server", daemon=True)
